@@ -1,0 +1,63 @@
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CI: "true"
+    steps:
+      - name: get the files
+        uses: actions/checkout@v4
+
+      - name: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: install packages
+        run: npm install
+
+      - name: create the android project
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      - name: copy the game into the app
+        run: npx cap sync android
+
+      - name: lock portrait and hide the status bar
+        run: |
+          m=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'screenOrientation' "$m"; then
+            sed -i 's|android:name=".MainActivity"|android:name=".MainActivity" android:screenOrientation="portrait"|' "$m"
+          fi
+          grep -q 'android:screenOrientation="portrait"' "$m" || { echo "could not lock the orientation"; exit 1; }
+
+          s=android/app/src/main/res/values/styles.xml
+          if ! grep -q 'windowFullscreen' "$s"; then
+            sed -i 's|<item name="windowNoTitle">true</item>|<item name="windowNoTitle">true</item><item name="android:windowFullscreen">true</item>|' "$s"
+          fi
+          grep -q 'windowFullscreen' "$s" || { echo "could not hide the status bar"; exit 1; }
+
+      - name: build the debug apk
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: keep the apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: tawila-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
