@@ -1,0 +1,3 @@
+node_modules/
+android/
+.github/workflows/android.yml
