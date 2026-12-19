@@ -35,6 +35,14 @@
   .pill b { font-size:19px; }
   .pill.gold b { color:#ffd166; }
 
+  /* نص المهمة الرئيسية أعلى الشاشة */
+  #mission {
+    position:fixed; top: calc(60px + env(safe-area-inset-top)); left:0; right:0;
+    text-align:center; font-size:20px; font-weight:800; color:#ffd166;
+    pointer-events:none; z-index:5; opacity:.95;
+    text-shadow: 0 0 10px rgba(0,0,0,.6);
+  }
+
   /* زر التوقف أعلى اليسار */
   #pause {
     position:fixed; top: calc(9px + env(safe-area-inset-top)); left:12px;
@@ -335,6 +343,7 @@
   <div class="pill"><small>الوقت</small><b id="rtime">٩٠</b></div>
   <div class="pill"><small>المسروقة</small><b id="rstolen">٠/٣</b></div>
 </div>
+<div id="mission">اسرق ٣</div>
 <div id="pause">⏸</div>
 
 <div id="pausePanel">
@@ -1160,6 +1169,8 @@ var paused = false;
 /* مهمات جانبية لكل جولة */
 var lostMoto = null, lostMotoMark = null, lostMotoActive = false;
 var rarePhonePed = null;
+/* مهمة المستوى الرئيسي */
+var missionText = '', missionDone = false, rarePhoneStolen = false;
 
 /* البقاء بين الجولات: حفظ الفلوس والأسلحة والأدوات في localStorage */
 var SAVE_KEY = 'tawila_save';
@@ -1361,6 +1372,7 @@ var elSpeedFill = document.getElementById('speedFill');
 var elRTime = document.getElementById('rtime');
 var elRStolen = document.getElementById('rstolen');
 var elRLevel = document.getElementById('rlevel');
+var elMission = document.getElementById('mission');
 var elOverStats = document.getElementById('overStats');
 
 function buildWeaponHud() {
@@ -1380,6 +1392,7 @@ function updateHud() {
   if (player.money !== hudMoney) { hudMoney = player.money; elMoney.textContent = arNum(player.money); }
   if (player.count !== hudCount) { hudCount = player.count; elCount.textContent = arNum(player.count); }
   if (playerLevel !== hudLevel) { hudLevel = playerLevel; elRLevel.textContent = arNum(playerLevel); }
+  if (missionText && elMission) { elMission.textContent = missionText; }
   if (roundActive || roundOver) {
     var rt = Math.max(0, Math.ceil(roundTime));
     if (rt !== hudRTime) { hudRTime = rt; elRTime.textContent = arNum(rt); }
@@ -2021,8 +2034,8 @@ function endRound(res, reason) {
   var sub = document.getElementById('overSub');
   var again = document.getElementById('again');
   if (res === 'win') {
-    big.textContent = 'المستوى التالي';
-    sub.textContent = 'سرقت ' + arNum(roundNeed) + ' أهداف قبل انتهاء الوقت';
+    big.textContent = 'تمت المهمة';
+    sub.textContent = missionText + ' — تم الإنجاز';
     playerLevel++;
     roundNeed = 2 + playerLevel;
     saveGame();
@@ -2063,6 +2076,14 @@ function restart() {
   player.ride = null; player.lift = 0; player.push = 0;
   player.root.vis = true; player.shadow.vis = true;
   roundTime = 90; roundStolen = 0; roundNeed = 2 + playerLevel; roundActive = false; roundOver = false; roundResult = null;
+  missionDone = false; rarePhoneStolen = false;
+  /* تعيين مهمة المستوى الرئيسي */
+  if (playerLevel === 1) missionText = 'اسرق ٣';
+  else if (playerLevel === 2) missionText = 'اسرق ٤';
+  else if (playerLevel === 3) missionText = 'اسرق واحد شايل هاتف نادر';
+  else if (playerLevel === 4) missionText = 'اركب عجلة';
+  else if (playerLevel === 5) missionText = 'اسرق ٥';
+  else missionText = 'اسرق ' + arNum(roundNeed);
   cops.length = 0; policeTimer = -1;
   closeShop();
   elWanted.classList.remove('on');
@@ -2562,13 +2583,19 @@ function update(dt) {
         gain = gain * 3;
         popup('هاتف نادر + ' + arNum(gain));
         rarePhonePed = null;
+        rarePhoneStolen = true;
       } else {
         popup('+ ' + arNum(gain));
       }
       player.money += gain;
       player.count++;
       roundStolen++;
-      if (roundStolen >= roundNeed) endRound('win');
+      /* إنجاز المهمة حسب المستوى */
+      var missionComplete = false;
+      if (playerLevel === 3) missionComplete = rarePhoneStolen;
+      else if (playerLevel === 4) missionComplete = (player.ride && player.ride.kind === 'car');
+      else missionComplete = roundStolen >= roundNeed;
+      if (missionComplete && !roundOver) endRound('win');
       popup('+ ' + arNum(gain));
       scream(v.x, v.z);
       SND.ding(true);
@@ -2593,6 +2620,8 @@ function update(dt) {
       }
       player.victim = null;
     }
+    /* مهمة المستوى ٤: ركوب عجلة — تُفحص كل إطار */
+    if (playerLevel === 4 && !roundOver && player.ride && player.ride.kind === 'car') endRound('win');
   } else if (player.state === 'dig') {
     player.digT += dt;
     player.speed = lerp(player.speed, 0, Math.min(1, dt * 14));
