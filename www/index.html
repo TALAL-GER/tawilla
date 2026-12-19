@@ -331,6 +331,7 @@
 <div id="hud">
   <div class="pill gold"><small>المال</small><b id="money">٠</b></div>
   <div class="pill"><small>٩ طويلة</small><b id="count">٠</b></div>
+  <div class="pill"><small>المستوى</small><b id="rlevel">١</b></div>
   <div class="pill"><small>الوقت</small><b id="rtime">٩٠</b></div>
   <div class="pill"><small>المسروقة</small><b id="rstolen">٠/٣</b></div>
 </div>
@@ -1148,7 +1149,8 @@ player.took = false;
 
 /* نظام الجولة: مؤقت ٦٠ ثانية، هدف ٣ سرقات، شاشة نهاية، زر إعادة */
 var roundTime = 90;
-var roundNeed = 3;
+var playerLevel = 1;
+var roundNeed = 2 + playerLevel;
 var roundActive = false;
 var roundStolen = 0;
 var roundOver = false;
@@ -1162,13 +1164,15 @@ player.owns = { bike:false, car:false, mate:false };
 function loadGame() {
   try { var raw = localStorage.getItem(SAVE_KEY); if (!raw) return false; var s = JSON.parse(raw);
     player.money = s.money || 0; player.weapon = s.weapon || 0; player.disg = s.disg || 0;
+    playerLevel = s.level || 1;
+    roundNeed = 2 + playerLevel;
     player.owns = { bike: !!(s.owns && s.owns.bike), car: !!(s.owns && s.owns.car), mate: !!(s.owns && s.owns.mate) };
     setWeapon(player, player.weapon);
     return true; } catch (e) { return false; }
 }
 function saveGame() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({
-    money: player.money, weapon: player.weapon, disg: player.disg,
+    money: player.money, weapon: player.weapon, disg: player.disg, level: playerLevel,
     owns: { bike: player.owns.bike, car: player.owns.car, mate: player.owns.mate }
   }));   } catch (e) {}
 }
@@ -1353,6 +1357,7 @@ var elBoostFill = document.getElementById('boostFill');
 var elSpeedFill = document.getElementById('speedFill');
 var elRTime = document.getElementById('rtime');
 var elRStolen = document.getElementById('rstolen');
+var elRLevel = document.getElementById('rlevel');
 var elOverStats = document.getElementById('overStats');
 
 function buildWeaponHud() {
@@ -1367,10 +1372,11 @@ function buildWeaponHud() {
 }
 buildWeaponHud();
 
-var hudMoney = -1, hudCount = -1, hudRTime = -1, hudRStolen = -1;
+var hudMoney = -1, hudCount = -1, hudRTime = -1, hudRStolen = -1, hudLevel = -1;
 function updateHud() {
   if (player.money !== hudMoney) { hudMoney = player.money; elMoney.textContent = arNum(player.money); }
   if (player.count !== hudCount) { hudCount = player.count; elCount.textContent = arNum(player.count); }
+  if (playerLevel !== hudLevel) { hudLevel = playerLevel; elRLevel.textContent = arNum(playerLevel); }
   if (roundActive || roundOver) {
     var rt = Math.max(0, Math.ceil(roundTime));
     if (rt !== hudRTime) { hudRTime = rt; elRTime.textContent = arNum(rt); }
@@ -1946,6 +1952,8 @@ function alertPolice(extra) {
   if (player.state === 'over') return;
   var c = crowdAt(player.x, player.z);
   var delay = lerp(2.6, 0.45, c);
+  /* الشرطة تأتي أسرع مع كل مستوى: تخفيض ١٠٪ لكل مستوى، بحد أقصى ٥٠٪ */
+  delay *= Math.max(0.5, 1 - 0.1 * (playerLevel - 1));
   if (policeTimer < 0 || delay < policeTimer) policeTimer = delay;
   elWanted.textContent = 'الشرطة جاية';
   elWanted.classList.add('on');
@@ -1999,8 +2007,11 @@ function endRound(res, reason) {
   var sub = document.getElementById('overSub');
   var again = document.getElementById('again');
   if (res === 'win') {
-    big.textContent = 'ربحت الجولة';
+    big.textContent = 'المستوى التالي';
     sub.textContent = 'سرقت ' + arNum(roundNeed) + ' أهداف قبل انتهاء الوقت';
+    playerLevel++;
+    roundNeed = 2 + playerLevel;
+    saveGame();
   } else if (reason === 'timeout') {
     big.textContent = 'انتهى الوقت';
     sub.textContent = 'لم تنجح في سرقة ' + arNum(roundNeed) + ' أهداف';
@@ -2021,6 +2032,7 @@ function newRound() {
 /* مسح كل شيء: الفلوس والأسلحة والأدوات والتقدم، وإعادة البداية من الصفر */
 function resetAll() {
   player.money = 0; player.weapon = 0; player.disg = 0;
+  playerLevel = 1; roundNeed = 2 + playerLevel;
   player.owns = { bike: false, car: false, mate: false };
   setWeapon(player, 0);
   buildWeaponHud();
@@ -2036,7 +2048,7 @@ function restart() {
   player.victim = null; player.took = false; player.speed = 0; player.escape = 0; player.boost = 0;
   player.ride = null; player.lift = 0; player.push = 0;
   player.root.vis = true; player.shadow.vis = true;
-  roundTime = 90; roundStolen = 0; roundActive = false; roundOver = false; roundResult = null;
+  roundTime = 90; roundStolen = 0; roundNeed = 2 + playerLevel; roundActive = false; roundOver = false; roundResult = null;
   cops.length = 0; policeTimer = -1;
   closeShop();
   elWanted.classList.remove('on');
@@ -2073,6 +2085,7 @@ function restart() {
   }
   elRTime.textContent = '٩٠';
   elRStolen.textContent = '٠/٣';
+  elRLevel.textContent = arNum(playerLevel);
   buildWeaponHud();
 }
 
