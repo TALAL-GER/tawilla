@@ -1363,7 +1363,8 @@ function buildDistrict(cfg) {
              [{ id:'mate', name:'شريك يسوق', desc:'وقت المطاردة يوصّلك بعيد ويطلّعك', price:2000 }]
     };
     buildShopFront(shopObj, g);
-    districtShops.push(shopObj);
+    if (!districtShops[di]) districtShops[di] = [];
+    districtShops[di].push(shopObj);
   }
 
   /* استعادة المصفوفات العالمية */
@@ -1449,16 +1450,7 @@ function enterDistrict(i, side) {
     popup('حي ' + DISTRICTS[i].name + ' مقفول — كمّل مهمة الحي ده الأول');
     return;
   }
-  /* إخفاء مجموعة الحي القديم وإظهار الجديدة */
-  showDistrictGroup(i);
-  /* تبديل المصفوفات */
-  currentDistrict = i;
-  colliders = districtColliders[i];
-  digs = districtDigs[i];
-  SHOPS = districtShops[i];
-  COP_SPOTS = districtCopSpots[i];
-  COP_SPEED = 4.15 * DISTRICTS[i].copSpeed;
-  BOUND = { x0:-34, x1:34, z0: DISTRICTS[i].zBot, z1: DISTRICTS[i].zTop };
+  applyDistrictArrays(i);
   /* تهديح Polizei والزحام */
   cops.length = 0;
   for (var ci = 0; ci < traffic.length; ci++) { if (traffic[ci].node) traffic[ci].node.vis = false; }
@@ -1474,6 +1466,7 @@ function enterDistrict(i, side) {
   player.root.vis = true; player.shadow.vis = true;
   saveGame();
   showToast('حي ' + DISTRICTS[i].name);
+  placeMissionMarker();
 }
 
 /* إظهار districts groups */
@@ -1483,6 +1476,20 @@ var lastGateToast = 0;
 var missionMark = { g:null, x:0, z:0 };
 function showDistrictGroup(di) {
   for (var k in allDistrictGroups) allDistrictGroups[k].vis = (+k === di);
+}
+function applyDistrictArrays(i) {
+  currentDistrict = i;
+  showDistrictGroup(i);
+  colliders = districtColliders[i];
+  digs = districtDigs[i];
+  SHOPS = districtShops[i];
+  COP_SPOTS = districtCopSpots[i];
+  COP_SPEED = 4.15 * DISTRICTS[i].copSpeed;
+  BOUND = { x0:-34, x1:34, z0: DISTRICTS[i].zBot, z1: DISTRICTS[i].zTop };
+  spawnDistrictPeds(DISTRICTS[i]);
+  if (i === 0) spawnTraffic();
+  else { traffic.length = 0; }
+  refreshGates();
 }
 
 function buildGate(i) {
@@ -1562,6 +1569,7 @@ for (var di = 1; di < DISTRICTS.length; di++) {
 for (var gi = 0; gi < DISTRICTS.length - 1; gi++) buildGate(gi);
 refreshGates();
 buildMapList();
+placeMissionMarker();
 
 var peds = [], cops = [];
 
@@ -2167,7 +2175,7 @@ function findTarget() {
       if (dv < bd) { bd = dv; best = { kind:'veh', veh:v, d:dv }; }
     }
   }
-  if (!roundActive && !roundOver) {
+  if (!roundActive && !roundOver && missionMark.g && missionMark.g.vis) {
     var dm = Math.hypot(missionMark.x - player.x, missionMark.z - player.z);
     if (dm < 2.6 && dm < bd) { bd = dm; best = { kind:'mission', d:dm }; }
   }
@@ -2395,6 +2403,7 @@ districtColliders[0] = colliders;
 districtDigs[0] = digs;
 districtShops[0] = SHOPS;
 districtCopSpots[0] = COP_SPOTS;
+applyDistrictArrays(currentDistrict);
 function spawnNearCop() {
   var c = crowdAt(player.x, player.z);
   var minD = lerp(9.0, 4.5, c), maxD = lerp(20.0, 12.0, c);
@@ -2458,7 +2467,7 @@ function endRound(res, reason) {
     if (n === 10) {
       sub.textContent = 'خلصت المدينة كلها — مبروك!';
     } else if (n % 2 === 0 && n / 2 < 5) {
-      unlocked.push(n / 2);
+      if (unlocked.indexOf(n / 2) < 0) unlocked.push(n / 2);
       refreshGates();
       buildMapList();
       sub.textContent = missionText + ' — تم الإنجاز — فُتح حي ' + DISTRICTS[n/2].name;
@@ -2473,7 +2482,7 @@ function endRound(res, reason) {
   }
   again.textContent = 'كمّل';
   var rtry = document.getElementById('retry');
-  if (rtry) rtry.style.display = '';
+  if (rtry) rtry.style.display = (res === 'win') ? 'none' : '';
   if (elOverStats) elOverStats.textContent = 'الوقت: ' + arNum(Math.max(0, Math.ceil(roundTime))) + ' | المسروقة: ' + arNum(roundStolen) + '/' + arNum(roundNeed);
   placeMissionMarker();
   over.classList.add('on');
@@ -2489,6 +2498,7 @@ function resetAll() {
   player.money = 0; player.weapon = 0; player.disg = 0;
   playerLevel = 1; roundNeed = 2 + playerLevel;
   currentDistrict = 0; unlocked = [0];
+  applyDistrictArrays(0);
   player.owns = { bike: false, car: false, mate: false };
   player.bikeBonus = false;
   setWeapon(player, 0);
@@ -2496,6 +2506,30 @@ function resetAll() {
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
   restart();
   document.getElementById('over').classList.remove('on');
+}
+
+function spawnTraffic() {
+  /* إزالة مركبات المرور القديمة */
+  for (var i = 0; i < traffic.length; i++) {
+    if (traffic[i].node) traffic[i].node.vis = false;
+  }
+  traffic.length = 0;
+
+  /* توليد مركبات مرور للحي الحالي (فقط فيゾن الطريق الرئيسي) */
+  if (currentDistrict === 0) {
+    var trafficSpawns = [
+      { x: -5, z: -40, yaw: 0 },
+      { x: -5, z:  40, yaw: Math.PI },
+      { x:  5, z: -40, yaw: 0 },
+      { x:  5, z:  40, yaw: Math.PI }
+    ];
+    for (var i = 0; i < 4; i++) {
+      var s = trafficSpawns[i];
+      var v = makeVehicle('traffic', s.x, s.z, s.yaw);
+      v.dir = (s.yaw === 0) ? 1 : -1;
+      traffic.push(v);
+    }
+  }
 }
 
 function restart() {
@@ -2544,27 +2578,7 @@ function restart() {
   }
   lostMoto = null; lostMotoMark = null; lostMotoActive = false;
 
-  /* إزالة مركبات المرور القديمة */
-  for (var i = 0; i < traffic.length; i++) {
-    if (traffic[i].node) traffic[i].node.vis = false;
-  }
-  traffic.length = 0;
-
-  /* توليد مركبات مرور للحي الحالي (فقط فيゾن الطريق الرئيسي) */
-  if (currentDistrict === 0) {
-    var trafficSpawns = [
-      { x: -5, z: -40, yaw: 0 },
-      { x: -5, z:  40, yaw: Math.PI },
-      { x:  5, z: -40, yaw: 0 },
-      { x:  5, z:  40, yaw: Math.PI }
-    ];
-    for (var i = 0; i < 4; i++) {
-      var s = trafficSpawns[i];
-      var v = makeVehicle('traffic', s.x, s.z, s.yaw);
-      v.dir = (s.yaw === 0) ? 1 : -1;
-      traffic.push(v);
-    }
-  }
+  spawnTraffic();
 
   /* هاتف نادر للحي الحالي */
   rarePhonePed = null;
@@ -2587,6 +2601,9 @@ function restart() {
   elRStolen.textContent = '٠/' + arNum(roundNeed);
   elRLevel.textContent = arNum(playerLevel);
   buildWeaponHud();
+  placeMissionMarker();
+  var rb = document.getElementById('retry');
+  if (rb) rb.style.display = '';
 }
 
 /* ---------- بدء مهمة ----------
