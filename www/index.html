@@ -1083,6 +1083,12 @@ function applyPose(ch, p) {
   n.legL.th.r[0] = -p.hipL; n.legL.kn.r[0] = p.kneeL;
   n.legR.th.r[0] = -p.hipR; n.legR.kn.r[0] = p.kneeR;
   if (n.scarf) n.scarf.r[0] = -p.scarf;
+  /* ضربة اللاعب: رفع اليد اليمنى لفترة قصيرة */
+  if (ch === player && player.hitAnimT > 0) {
+    var k = Math.sin((0.2 - player.hitAnimT) / 0.2 * Math.PI);
+    n.armR.up.r[0] = -1.5 * k;
+    n.armR.el.r[0] = 0.5 * k;
+  }
 }
 
 /* -------------------- 7) الكيانات -------------------- */
@@ -1791,6 +1797,8 @@ function doAction() {
     /* resisting: الضرب فقط، التثبيت لوحده ما بينفعش */
     if (e.V.resist && player.weapon < resistLevel) {
       e.hits = (e.hits || 0) + 1;
+      e.flashT = 0.15;
+      moveCircle(e, -Math.sin(e.yaw) * 0.7, -Math.cos(e.yaw) * 0.7, 0.36);
       if (e.hits >= 3) {
         e.st = 'flee'; e.t = 0;
         alertPolice(2);
@@ -1809,6 +1817,9 @@ function doAction() {
 
     if (isDoubleTap) {
       e.hits = (e.hits || 0) + 1;
+      e.flashT = 0.15;
+      moveCircle(e, -Math.sin(e.yaw) * 0.7, -Math.cos(e.yaw) * 0.7, 0.36);
+      player.hitAnimT = 0.2;
       if (e.hits >= 3) {
         e.st = 'flee'; e.t = 0;
         alertPolice(2);
@@ -1816,6 +1827,7 @@ function doAction() {
       } else {
         popup('ضربة ' + e.hits + '/٣');
       }
+      SND.thud(0);
     }
 
     player.state = 'stick';
@@ -2455,6 +2467,8 @@ function update(dt) {
 
   var moving = false;
 
+  if (player.hitAnimT > 0) player.hitAnimT = Math.max(0, player.hitAnimT - dt);
+
   /* إذا اللعبة متوقفة: لا شيء يتحرك ولا المؤقت ولا الشرطة */
   if (paused) { draw(); return; }
 
@@ -2674,6 +2688,12 @@ function update(dt) {
         }
       }
       if (e.t > 12) { e.st = 'walk'; e.t = 0; }
+    }
+    if (e.flashT > 0) {
+      e.flashT = Math.max(0, e.flashT - dt);
+      e.mark.c = col(e.flashT > 0.07 ? '#ffffff' : '#ffd166');
+    } else {
+      e.mark.c = col('#ffd166');
     }
     e.root.p[0] = e.x; e.root.p[2] = e.z; e.root.r[1] = e.yaw;
     e.shadow.p[0] = e.x; e.shadow.p[2] = e.z;
