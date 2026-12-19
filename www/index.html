@@ -1931,13 +1931,10 @@ function mount(v) {
   /* الدراجة المفقودة: مهمة جانبية — ركوبها يمنح ٣٠٠ جنيه */
   if (v === lostMoto && lostMotoActive) {
     lostMotoActive = false;
-    v.on = false;
     if (lostMotoMark) lostMotoMark.vis = false;
     player.money += 300;
     popup('لقيت الموتر + ٣٠٠');
     saveGame();
-    /* لا تُركب الدراجة؛ هي مجرد مكافأة */
-    return;
   }
   player.ride = v;
   player.state = 'free';
@@ -2125,17 +2122,18 @@ function restart() {
   /* إزالة الدراجة المفقودة القديمة إذا وجدت */
   if (lostMoto) {
     lostMoto.node.vis = false;
+    lostMoto.on = false;
     if (lostMotoMark) lostMotoMark.vis = false;
   }
   lostMoto = null; lostMotoMark = null; lostMotoActive = false;
 
-  /* دراجة مفقودة للمستوى ٤: قريبة من اللاعب، علامة ذهبية كبيرة تلمع من بعيد */
+  /* دراجة المستوى ٤: ثابتة أمام اللاعب (-2.4، +٦ متر)، نوع moto، العلامة أعلى */
   if (playerLevel === 4) {
-    var lmx = player.x + (Math.random() < 0.5 ? -7 : 7);
-    var lmz = player.z + (Math.random() < 0.5 ? -7 : 7);
-    lostMoto = makeVehicle('lostmoto', lmx, lmz, Math.random() * Math.PI * 2);
+    var lmx = player.x - 2.4;
+    var lmz = player.z + 6;
+    lostMoto = makeVehicle('moto', lmx, lmz, player.yaw);
     lostMotoActive = true;
-    lostMotoMark = add(scene, node(1.2, 0.03, 1.2, lmx, 0.9, lmz, '#ffd700', 0.5));
+    lostMotoMark = add(scene, node(1.2, 0.03, 1.2, lmx, 1.6, lmz, '#ffd700', 0.6));
   }
 
   /* إزالة مركبات المرور القديمة من الجولات السابقة */
@@ -2613,10 +2611,9 @@ function update(dt) {
       player.money += gain;
       player.count++;
       roundStolen++;
-      /* إنجاز المهمة حسب المستوى */
+      /* إنجاز المهمة حسب المستوى (المستوى ٤ يُفحص خارج هذه الكتلة) */
       var missionComplete = false;
       if (playerLevel === 3) missionComplete = rarePhoneStolen;
-      else if (playerLevel === 4) missionComplete = (player.ride && player.ride.kind === 'car');
       else missionComplete = roundStolen >= roundNeed;
       if (missionComplete && !roundOver) endRound('win');
       popup('+ ' + arNum(gain));
@@ -2705,6 +2702,9 @@ function update(dt) {
       player.speed = lerp(player.speed, 0, Math.min(1, dt * 11));
     }
   }
+
+  /* فوز المستوى ٤: ركوب أي مركبة */
+  if (playerLevel === 4 && !roundOver && !KID.on && player.ride) endRound('win');
 
   /* مؤقّتات */
   if (player.boost > 0) player.boost = Math.max(0, player.boost - dt);
@@ -3446,6 +3446,7 @@ goBtn.addEventListener('click', startGame);
   else if (ok) diagSet('mode', 'ثلاثي الأبعاد');
   else go2D('وضع بديل ثنائي الأبعاد');
   resize();
+  if (playerLevel > 1) restart();
   update(0.016);
   draw();
   if (mode === '3d') {
