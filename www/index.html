@@ -1202,6 +1202,7 @@ function makeVictim(type, x, z, yaw, patrol) {
   e.speed = 0.55 + Math.random() * 0.4;
   e.st = 'walk';
   e.t = 0;
+  e.hits = 0;
   e.patrol = patrol || 0;      // مدى المشي على محور z
   e.homeZ = z;
   e.mark = add(scene, node(1.35, 0.03, 1.35, x, 0.14, z, '#ffd166', 0.30));
@@ -1226,8 +1227,8 @@ function spawnPeds() {
   /* توزيع الأنواع الستة عشوائياً على المارة، لكل نوع لون وشكل يميزه من بعيد */
   var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
   var lanes = [-9.6, 9.6, -3.6, 3.6];
-  for (var k = 0; k < 14; k++) {
-    var z = -40 + k * 10 + Math.random() * 6;
+  for (var k = 0; k < 28; k++) {
+    var z = -40 + k * 7 + Math.random() * 6;
     var lane = lanes[Math.floor(Math.random() * lanes.length)];
     var type = types[Math.floor(Math.random() * types.length)];
     var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 5);
@@ -1569,7 +1570,7 @@ var SND = (function () {
   return { init:init, resume:resume, scream:scream, thud:thud, ding:ding,
            update:update, setOn:setOn, boing:boing, chime:chime, whistle:whistle,
            honk:honk, whoop:whoop, meow:meow, setKid:setKid, isOn:function(){ return on; },
-           ready:function(){ return ready; } };
+           ready:function(){ return ready }, sirenStart:sirenStart };
 })();
 
 /* -------------------- 12) المحلات والتقدّم --------------------
@@ -1782,17 +1783,41 @@ function doAction() {
 
   if (t.kind === 'ped') {
     var e = t.e;
-    /* مقاومة حسب مستوى السلاح المطلوب لكل نوع */
     var resistLevel = (e.V.resistWeapon !== undefined) ? e.V.resistWeapon : (e.V.resist ? 3 : 0);
+
+    /* الشرطي المتخفي: صفّارة فورية عند المحاولة */
+    if (e.type === 'detective') SND.sirenStart();
+
+    /* resisting: الضرب فقط، التثبيت لوحده ما بينفعش */
     if (e.V.resist && player.weapon < resistLevel) {
-      e.st = 'fight'; e.t = 0;
-      player.yaw = Math.atan2(e.x - player.x, e.z - player.z);
-      /* يدفعك للخلف خطوة */
-      moveCircle(player, -Math.sin(player.yaw) * 0.85, -Math.cos(player.yaw) * 0.85, 0.38);
-      popup('قاومك!');
-      SND.thud(0);
+      e.hits = (e.hits || 0) + 1;
+      if (e.hits >= 3) {
+        e.st = 'flee'; e.t = 0;
+        alertPolice(2);
+        popup('وقع!');
+        SND.thud(1);
+      } else {
+        popup('ضربة ' + e.hits + '/٣');
+        SND.thud(0);
+      }
       return;
     }
+
+    /* ضغطة مزدوجة بسرعة = تثبيت + ضرب */
+    var isDoubleTap = (T - (player.hitT || 0) < 0.4);
+    player.hitT = T;
+
+    if (isDoubleTap) {
+      e.hits = (e.hits || 0) + 1;
+      if (e.hits >= 3) {
+        e.st = 'flee'; e.t = 0;
+        alertPolice(2);
+        popup('وقع!');
+      } else {
+        popup('ضربة ' + e.hits + '/٣');
+      }
+    }
+
     player.state = 'stick';
     player.stickT = 0;
     player.victim = e;
@@ -2698,6 +2723,21 @@ function update(dt) {
     buildPose(p2, T);
     if (p2.st === 'leave' && Math.hypot(p2.x - player.x, p2.z - player.z) > 45) cops.splice(c, 1);
   }
+
+  /* إعادة توليد المارة عندما يقلّوا */
+  if (peds.length < 10 && T > 2 && !roundOver && !KID.on && !paused) {
+    var need = 10 - peds.length;
+    var lanes = [-9.6, 9.6, -3.6, 3.6];
+    var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
+    for (var k = 0; k < need; k++) {
+      var z = player.z - 30 + Math.random() * 20;
+      var lane = lanes[Math.floor(Math.random() * lanes.length)];
+      var type = types[Math.floor(Math.random() * types.length)];
+      var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 0);
+      e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10) * 10;
+    }
+  }
+
   updateVehicles();
 
   /* ===== الهدف + زر الإجراء ===== */
