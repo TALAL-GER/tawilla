@@ -35,6 +35,28 @@
   .pill b { font-size:19px; }
   .pill.gold b { color:#ffd166; }
 
+  /* زر التوقف أعلى اليسار */
+  #pause {
+    position:fixed; top: calc(9px + env(safe-area-inset-top)); left:12px;
+    width:44px; height:44px; border-radius:50%;
+    background: rgba(14,12,20,.6); color:#fff; font-size:20px;
+    display:flex; align-items:center; justify-content:center;
+    z-index:6; pointer-events:auto; box-shadow:0 2px 12px rgba(0,0,0,.35);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    border:1px solid rgba(255,255,255,.12);
+  }
+  #pause:active { transform: scale(.92); }
+
+  /* لوحة الإيقاف المؤقت */
+  #pausePanel {
+    position:fixed; inset:0; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:12px; text-align:center;
+    background: radial-gradient(circle at 50% 45%, rgba(20,10,16,.82), rgba(12,6,10,.96));
+    z-index:16; padding:0 16px;
+  }
+  #pausePanel.on { display:flex; }
+  .ptitle { font-size:24px; font-weight:800; margin-bottom:6px; color:#ffd166; }
+
   /* شريط الأسلحة: الحالي مضيء والباقي مقفل */
   #weapons {
     position:fixed; top: calc(50px + env(safe-area-inset-top)); right:12px;
@@ -309,8 +331,17 @@
 <div id="hud">
   <div class="pill gold"><small>المال</small><b id="money">٠</b></div>
   <div class="pill"><small>٩ طويلة</small><b id="count">٠</b></div>
-  <div class="pill"><small>الوقت</small><b id="rtime">٦٠</b></div>
+  <div class="pill"><small>الوقت</small><b id="rtime">٩٠</b></div>
   <div class="pill"><small>المسروقة</small><b id="rstolen">٠/٣</b></div>
+</div>
+<div id="pause">⏸</div>
+
+<div id="pausePanel">
+  <div class="ptitle">متوقف</div>
+  <div class="btn" id="pauseResume">متابعة</div>
+  <div class="btn" id="pauseRestart">ابدأ من الصفر</div>
+  <div class="btn" id="pauseSnd">الصوت: تشغيل</div>
+  <div class="btn" id="pauseExit" style="display:none">خروج</div>
 </div>
 <div id="weapons"></div>
 <div id="styles">
@@ -1110,13 +1141,14 @@ player.digSpot = null;
 player.took = false;
 
 /* نظام الجولة: مؤقت ٦٠ ثانية، هدف ٣ سرقات، شاشة نهاية، زر إعادة */
-var roundTime = 60;
+var roundTime = 90;
 var roundNeed = 3;
 var roundActive = false;
 var roundStolen = 0;
 var roundOver = false;
 var roundResult = null;
 var roundTick = 0;
+var paused = false;
 
 /* البقاء بين الجولات: حفظ الفلوس والأسلحة والأدوات في localStorage */
 var SAVE_KEY = 'tawila_save';
@@ -1965,7 +1997,7 @@ function restart() {
   player.victim = null; player.speed = 0; player.escape = 0; player.boost = 0;
   player.ride = null; player.lift = 0; player.push = 0;
   player.root.vis = true; player.shadow.vis = true;
-  roundTime = 60; roundStolen = 0; roundActive = false; roundOver = false; roundResult = null;
+  roundTime = 90; roundStolen = 0; roundActive = false; roundOver = false; roundResult = null;
   cops.length = 0; policeTimer = -1;
   closeShop();
   elWanted.classList.remove('on');
@@ -2398,6 +2430,9 @@ function update(dt) {
 
   var moving = false;
 
+  /* إذا اللعبة متوقفة: لا شيء يتحرك ولا المؤقت ولا الشرطة */
+  if (paused) { draw(); return; }
+
   /* ===== اللاعب ===== */
   if (player.state === 'stick' || player.state === 'snatch') {
     var snatch = player.state === 'snatch';
@@ -2491,7 +2526,7 @@ function update(dt) {
       moveCircle(player, wx * sp * dt, wz * sp * dt, rad);
       player.speed = lerp(player.speed, sp, Math.min(1, dt * 9));
       moving = true;
-      if (!roundActive && !KID.on && !roundOver) { roundActive = true; roundTime = 60; }
+      if (!roundActive && !KID.on && !roundOver) { roundActive = true; roundTime = 90; }
       if (-iy > 0.25) camYaw = angLerp(camYaw, player.yaw, Math.min(1, dt * 2.0));
     } else {
       player.speed = lerp(player.speed, 0, Math.min(1, dt * 11));
@@ -3057,10 +3092,55 @@ document.getElementById('reset').addEventListener('pointerdown', function (ev) {
   ev.stopPropagation(); resetAll();
 });
 
+/* زر التوقف ولوحة الإيقاف المؤقت */
+var elPause = document.getElementById('pause');
+var elPausePanel = document.getElementById('pausePanel');
+elPause.addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  if (KID.on) {
+    // وضع الصغار: إخراج فقط
+    paused = false;
+    elPausePanel.classList.remove('on');
+    if (typeof exitKid === 'function') exitKid();
+    return;
+  }
+  paused = !paused;
+  elPausePanel.classList.toggle('on', paused);
+  if (paused) {
+    document.getElementById('pauseExit').style.display = 'none';
+    document.getElementById('pauseResume').style.display = 'block';
+    document.getElementById('pauseRestart').style.display = 'block';
+    document.getElementById('pauseSnd').style.display = 'block';
+  }
+});
+document.getElementById('pauseResume').addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  paused = false;
+  elPausePanel.classList.remove('on');
+});
+document.getElementById('pauseRestart').addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  paused = false;
+  elPausePanel.classList.remove('on');
+  resetAll();
+});
+document.getElementById('pauseSnd').addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  SND.setOn(!SND.isOn());
+  e.currentTarget.textContent = SND.isOn() ? 'الصوت: تشغيل' : 'الصوت: إيقاف';
+});
+document.getElementById('pauseExit').addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  paused = false;
+  elPausePanel.classList.remove('on');
+  if (typeof exitKid === 'function') exitKid();
+});
+
 function startGame(ev) {
   if (ev) { if (ev.cancelable) ev.preventDefault(); ev.stopPropagation(); }
   if (started) return;
   started = true;
+  paused = false;
   last = 0;
   resize();
   SND.init();
