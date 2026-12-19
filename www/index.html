@@ -1158,6 +1158,7 @@ var paused = false;
 
 /* البقاء بين الجولات: حفظ الفلوس والأسلحة والأدوات في localStorage */
 var SAVE_KEY = 'tawila_save';
+player.owns = { bike:false, car:false, mate:false };
 function loadGame() {
   try { var raw = localStorage.getItem(SAVE_KEY); if (!raw) return false; var s = JSON.parse(raw);
     player.money = s.money || 0; player.weapon = s.weapon || 0; player.disg = s.disg || 0;
@@ -1173,6 +1174,8 @@ function saveGame() {
 }
 
 loadGame();
+if (player.owns.bike) makeVehicle('moto', -7.6, 25, 0);
+if (player.owns.car)  makeVehicle('car',  -4.4, 25, 0);
 
 var peds = [], cops = [];
 
@@ -1194,7 +1197,7 @@ var VICTIM = {
   bag:     { name:'واحد شايل شنطة',     money:[100, 200], callsCop:false, resist:false,  speed:3.6 },
   strong:  { name:'واحد قوي',           money:[150, 250], callsCop:false, resist:true,   speed:3.0, resistWeapon:2 },
   detective:{name:'شرطي متخفي',        money:[200, 300], callsCop:true,  resist:false,  speed:3.2 },
-  armed:   { name:'مجرم مسلح',          money:[300, 500], callsCop:false, resist:true,   speed:3.8, resistWeapon:99, weapon:4 }
+  armed:   { name:'مجرم مسلح',          money:[300, 500], callsCop:false, resist:true,   speed:3.8, resistWeapon:5, weapon:4 }
 };
 
 function makeVictim(type, x, z, yaw, patrol) {
@@ -1585,8 +1588,7 @@ var SND = (function () {
      الهدوم   — تنكّر: الشرطة تفقد أثرك أسرع
      المعرض   — دراجة (وأنت راكبها تخطف من غير ما تقف) وعجلة
      الشريك   — عربية بسواق يطلّعك من المطاردة
-   السعر مكتوب على الشاشة قبل ما تدفع. */
-player.owns = { bike:false, car:false, mate:false };
+    السعر مكتوب على الشاشة قبل ما تدفع. */
 
 var SHOPS = [
   { id:'food', name:'المطعم', x:-9.4, z:-8, r:2.8, hex:'#e0a13a', items:[
@@ -1813,7 +1815,6 @@ function doAction() {
 
     /* ضغطة مزدوجة بسرعة = تثبيت + ضرب */
     var isDoubleTap = (T - (player.hitT || 0) < 0.4);
-    player.hitT = T;
 
     if (isDoubleTap) {
       e.hits = (e.hits || 0) + 1;
@@ -1907,6 +1908,7 @@ function scream(x, z) {
 
 /* ---------- المركبات: الركوب والنزول ---------- */
 function mount(v) {
+  if (v === mateCar && !player.owns.mate) return;
   player.ride = v;
   player.state = 'free';
   v.on = true;
@@ -2031,7 +2033,7 @@ function restart() {
   /* العدد والوقت يُصفّران لكل جولة جديدة؛ الفلوس والأسلحة والأدوات تبقى */
   player.count = 0;
   player.x = 0; player.z = 6; player.yaw = Math.PI; player.state = 'free';
-  player.victim = null; player.speed = 0; player.escape = 0; player.boost = 0;
+  player.victim = null; player.took = false; player.speed = 0; player.escape = 0; player.boost = 0;
   player.ride = null; player.lift = 0; player.push = 0;
   player.root.vis = true; player.shadow.vis = true;
   roundTime = 90; roundStolen = 0; roundActive = false; roundOver = false; roundResult = null;
@@ -2044,12 +2046,32 @@ function restart() {
   for (var p = 0; p < puffs.length; p++) puffs[p].n.vis = false;
   puffs.length = 0;
   player.digSpot = null; player.digT = 0; player.digDone = false;
+  /* إزالة المارة الذين هربوا (gone) من المصفوفة، وإعادة تعيين الباقين */
+  var livePeds = [];
   for (var k = 0; k < peds.length; k++) {
     var e = peds[k];
-    e.st = 'walk'; e.t = 0; e.root.vis = true;
+    if (e.st === 'gone') { e.root.vis = false; e.shadow.vis = false; continue; }
+    e.st = 'walk'; e.t = 0; e.hits = 0; e.root.vis = true;
     if (e.mark) e.mark.vis = false;
+    livePeds.push(e);
   }
-  elRTime.textContent = '٦٠';
+  peds.length = 0;
+  peds.push.apply(peds, livePeds);
+
+  /* توليد بدلاء بفلوس جديدة في مدى وصول اللاعب */
+  var lanes = [-9.6, 9.6, -3.6, 3.6];
+  var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
+  var need = 10 - peds.length;
+  if (need > 0) {
+    for (var k = 0; k < need; k++) {
+      var z = player.z - 20 + Math.random() * 40;
+      var lane = lanes[Math.floor(Math.random() * lanes.length)];
+      var type = types[Math.floor(Math.random() * types.length)];
+      var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 0);
+      e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10) * 10;
+    }
+  }
+  elRTime.textContent = '٩٠';
   elRStolen.textContent = '٠/٣';
   buildWeaponHud();
 }
@@ -2504,7 +2526,7 @@ function update(dt) {
     }
     if (player.stickT > endAt) {
       var vv = player.victim;
-      player.state = 'free'; player.took = false;
+      player.state = 'free'; player.took = false; player.hitT = T;
       if (vv) {
         if (vv.V.resist) { vv.st = 'fight'; vv.t = 0; }
         else { vv.st = 'flee'; vv.t = 0; }
@@ -2687,7 +2709,7 @@ function update(dt) {
           e.cool = 1.4;
         }
       }
-      if (e.t > 12) { e.st = 'walk'; e.t = 0; }
+      if (e.t > 12) { e.st = 'walk'; e.t = 0; e.hits = 0; }
     }
     if (e.flashT > 0) {
       e.flashT = Math.max(0, e.flashT - dt);
