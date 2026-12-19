@@ -63,6 +63,8 @@
     z-index:16; padding:0 16px;
   }
   #pausePanel.on { display:flex; }
+  #mapPanel { position:fixed; inset:0; display:none; flex-direction:column; justify-content:center; align-items:center; gap:8px; z-index:13; background:rgba(8,6,14,.86); }
+  #mapPanel.on { display:flex; }
   .ptitle { font-size:24px; font-weight:800; margin-bottom:6px; color:#ffd166; }
 
   /* شريط الأسلحة: الحالي مضيء والباقي مقفل */
@@ -349,10 +351,16 @@
 <div id="pausePanel">
   <div class="ptitle">متوقف</div>
   <div class="btn" id="pauseResume">متابعة</div>
+  <div class="btn" id="mapBtn">الخريطة</div>
   <div class="btn" id="pauseRestart">ابدأ من الصفر</div>
   <div class="btn" id="pauseSnd">الصوت: تشغيل</div>
   <div class="btn" id="pauseEndGame">إنهاء اللعبة</div>
   <div class="btn" id="pauseExit" style="display:none">خروج</div>
+</div>
+<div id="mapPanel">
+  <div class="ptitle">الأحياء</div>
+  <div id="mapList"></div>
+  <div class="btn" id="mapClose">رجوع</div>
 </div>
 <div id="weapons"></div>
 <div id="styles">
@@ -389,6 +397,7 @@
   <div class="sub" id="overSub">ضاع كل شيء</div>
   <div class="sub" id="overStats" style="margin-top:6px;opacity:.6"></div>
   <div class="btn" id="again">جولة جديدة</div>
+  <div class="btn" id="retry" style="margin-top:8px">أعد المهمة</div>
   <div class="btn" id="reset" style="margin-top:8px;opacity:.8">ابدأ من الصفر</div>
 </div>
 
@@ -1163,6 +1172,7 @@ var playerLevel = 1;
 var roundNeed = 2 + playerLevel;
 var roundActive = false;
 var roundStolen = 0;
+var evadeT = 0;
 var roundOver = false;
 var roundResult = null;
 var roundTick = 0;
@@ -1180,16 +1190,16 @@ var missionText = '', missionDone = false, rarePhoneStolen = false;
    كل حي 104 متر على محور z. الحي 0 هو الموجود حالياً بكوده.
    الأحياء 1..4 تُبنى بدالة buildDistrict وتخفي/تظهر مع التنقل. */
 var DISTRICTS = [
-  { name:'المطرة', zTop:52, zBot:-52, buildH:[8,12], gapW:3, peds:10, moneyMul:0.8, cops:3, copSpeed:1.0,
-    shops:[{id:'food',x:-9.4,z:-8},{id:'cloth',x:9.4,z:4},{id:'veh',x:-9.4,z:32},{id:'mate',x:6,z:-12}] },
+  { name:'المطرف', zTop:52, zBot:-52, buildH:[8,12], gapW:3, peds:10, moneyMul:0.8, cops:3, copSpeed:1.0,
+    shops:[{id:'food',name:'المطعم',hex:'#e0a13a',x:-9.4,z:-8},{id:'cloth',name:'دكان الهدوم',hex:'#6a7fd0',x:9.4,z:4},{id:'veh',name:'المعرض',hex:'#7ad06a',x:-9.4,z:32},{id:'mate',name:'الشريك',hex:'#d06a9a',x:6,z:-12}] },
   { name:'السوق', zTop:-52, zBot:-156, buildH:[8,12], gapW:3, peds:20, moneyMul:1.0, cops:4, copSpeed:1.0,
-    shops:[{id:'food',x:-9.4,z:-104},{id:'cloth',x:9.4,z:-104}] },
+    shops:[{id:'food',name:'المطعم',hex:'#e0a13a',x:-9.4,z:-20},{id:'cloth',name:'دكان الهدوم',hex:'#6a7fd0',x:9.4,z:20}] },
   { name:'الكبري', zTop:-156, zBot:-260, buildH:[10,14], gapW:10, peds:12, moneyMul:1.1, cops:4, copSpeed:1.1,
-    shops:[{id:'food',x:-9.4,z:-208},{id:'veh',x:9.4,z:-208}] },
+    shops:[{id:'food',name:'المطعم',hex:'#e0a13a',x:-9.4,z:-20},{id:'veh',name:'المعرض',hex:'#7ad06a',x:9.4,z:20}] },
   { name:'الجامعة', zTop:-260, zBot:-364, buildH:[14,18], gapW:6, peds:22, moneyMul:1.2, cops:5, copSpeed:1.1,
-    shops:[{id:'food',x:-9.4,z:-312},{id:'cloth',x:9.4,z:-312}] },
+    shops:[{id:'food',name:'المطعم',hex:'#e0a13a',x:-9.4,z:-20},{id:'cloth',name:'دكان الهدوم',hex:'#6a7fd0',x:9.4,z:20}] },
   { name:'المركز', zTop:-364, zBot:-468, buildH:[20,26], gapW:4, peds:24, moneyMul:1.4, cops:6, copSpeed:1.2,
-    shops:[{id:'food',x:-9.4,z:-416},{id:'cloth',x:9.4,z:-416},{id:'veh',x:-9.4,z:-416},{id:'mate',x:6,z:-416}] }
+    shops:[{id:'food',name:'المطعم',hex:'#e0a13a',x:-9.4,z:-20},{id:'cloth',name:'دكان الهدوم',hex:'#6a7fd0',x:9.4,z:20},{id:'veh',name:'المعرض',hex:'#7ad06a',x:-9.4,z:20},{id:'mate',name:'الشريك',hex:'#d06a9a',x:6,z:-20}] }
 ];
 var currentDistrict = 0;
 var unlocked = [0];
@@ -1225,13 +1235,14 @@ function loadGame() {
     unlocked = s.unlocked && Array.isArray(s.unlocked) ? s.unlocked : [0];
     roundNeed = 2 + playerLevel;
     player.owns = { bike: !!(s.owns && s.owns.bike), car: !!(s.owns && s.owns.car), mate: !!(s.owns && s.owns.mate) };
+    player.bikeBonus = !!(s && s.bikeBonus);
     setWeapon(player, player.weapon);
     return true; } catch (e) { return false; }
 }
 function saveGame() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify({
     money: player.money, weapon: player.weapon, disg: player.disg, level: playerLevel,
-    unlocked: unlocked, district: currentDistrict,
+    unlocked: unlocked, district: currentDistrict, bikeBonus: !!player.bikeBonus,
     owns: { bike: player.owns.bike, car: player.owns.car, mate: player.owns.mate }
   }));   } catch (e) {}
 }
@@ -1337,8 +1348,8 @@ function buildDistrict(cfg) {
   carDistrict(g, 21, offset + 26, '#4a4a5e', Math.PI/2, col);
 
   /* الأسلحة المدفونة */
-  buryWeaponDistrict(offset - 5.2, 30, 1, tempDigs);
-  buryWeaponDistrict(offset + 5.2, 18, 2, tempDigs);
+  buryWeaponDistrict(-5.2, offset + 30, 1, tempDigs, g);
+  buryWeaponDistrict(5.2, offset + 18, 2, tempDigs, g);
 
   /* المحلات */
   for (var si = 0; si < cfg.shops.length; si++) {
@@ -1351,7 +1362,7 @@ function buildDistrict(cfg) {
              s.id === 'veh' ? [{ id:'bike', name:'دراجة', desc:'تخطف منها وأنت ماشي — من غير ما تقف', price:500 }, { id:'car', name:'عجلة', desc:'أسرع، والشرطة ما تقدر تلحقك فيها', price:1200 }] :
              [{ id:'mate', name:'شريك يسوق', desc:'وقت المطاردة يوصّلك بعيد ويطلّعك', price:2000 }]
     };
-    buildShopFront(shopObj);
+    buildShopFront(shopObj, g);
     districtShops.push(shopObj);
   }
 
@@ -1362,7 +1373,7 @@ function buildDistrict(cfg) {
   districtColliders[di] = col;
   districtDigs[di] = tempDigs;
   districtCopSpots[di] = generateCopSpots(zc, h);
-  allDistrictGroups.push(g);
+  allDistrictGroups[di] = g;
   return g;
 }
 
@@ -1381,8 +1392,8 @@ function carDistrict(parent, x, z, hex, ry, col) {
 }
 
 /* سلاح مدفون تحت مجموعة الحي (مثل buryWeapon ولكن تحت digs معين) */
-function buryWeaponDistrict(x, z, weapon, targetDigs) {
-  var g = add(scene, node(1, 1, 1, x, 0, z));
+function buryWeaponDistrict(x, z, weapon, targetDigs, parent) {
+  var g = add(parent || scene, node(1, 1, 1, x, 0, z));
   add(g, node(1.55, 0.05, 1.55, 0, 0.090, 0, '#3a2f2a'));
   add(g, node(1.15, 0.10, 1.15, 0, 0.120, 0, '#4a3a2c'));
   add(g, node(0.72, 0.14, 0.72, 0, 0.145, 0, '#5b4634'));
@@ -1393,7 +1404,7 @@ function buryWeaponDistrict(x, z, weapon, targetDigs) {
   stick.r[2] = 0.26; stick.r[0] = -0.16;
   add(stick, node(0.075, 0.64, 0.075, 0, 0.32, 0, '#a8854e'));
   add(stick, node(0.12, 0.11, 0.12, 0, 0.62, 0, '#d9c27a'));
-  var hole = add(scene, node(1, 1, 1, x, 0, z));
+  var hole = add(parent || scene, node(1, 1, 1, x, 0, z));
   add(hole, node(1.35, 0.035, 1.35, 0, 0.085, 0, '#3f3229'));
   add(hole, node(0.92, 0.04, 0.92, 0, 0.090, 0, '#17120f'));
   add(hole, node(0.22, 0.10, 0.22, -0.74, 0.115, 0.34, '#5b4634'));
@@ -1414,39 +1425,121 @@ function generateCopSpots(zc, h) {
   return spots;
 }
 
+function spawnDistrictPeds(cfg) {
+  peds.length = 0;
+  var lanes = [-9.6, 9.6, -3.6, 3.6];
+  var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
+  var zc = (cfg.zTop + cfg.zBot) / 2;
+  var need = cfg.peds - peds.length;
+  if (need > 0) {
+    for (var k = 0; k < need; k++) {
+      var z = zc + (Math.random() - 0.5) * (cfg.zTop - cfg.zBot);
+      var lane = lanes[Math.floor(Math.random() * lanes.length)];
+      var type = types[Math.floor(Math.random() * types.length)];
+      var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 0);
+      e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) * cfg.moneyMul / 10) * 10;
+    }
+  }
+}
+
 /* الانتقال بين الأحياء */
-function enterDistrict(i) {
+function enterDistrict(i, side) {
   if (i === currentDistrict) return;
   if (unlocked.indexOf(i) < 0) {
     popup('حي ' + DISTRICTS[i].name + ' مقفول — كمّل مهمة الحي ده الأول');
     return;
   }
-  /* إظهار مجموعة الحي الجديد وإخفاء القديمة */
+  /* إخفاء مجموعة الحي القديم وإظهار الجديدة */
   showDistrictGroup(i);
-  /* حفظ مصفوفات الحي 0 عند أول مرة نغادره */
-  if (currentDistrict === 0 && !districtColliders[0]) {
-    districtColliders[0] = colliders.slice();
-    districtDigs[0] = digs.slice();
-    districtShops[0] = SHOPS.slice();
-    districtCopSpots[0] = COP_SPOTS.slice();
-  }
   /* تبديل المصفوفات */
   currentDistrict = i;
   colliders = districtColliders[i];
   digs = districtDigs[i];
-  SHOPS = districtShops[i] ? districtShops[i].slice() : SHOPS.slice();
+  SHOPS = districtShops[i];
   COP_SPOTS = districtCopSpots[i];
   COP_SPEED = 4.15 * DISTRICTS[i].copSpeed;
   BOUND = { x0:-34, x1:34, z0: DISTRICTS[i].zBot, z1: DISTRICTS[i].zTop };
+  /* تهديح Polizei والزحام */
+  cops.length = 0;
+  for (var ci = 0; ci < traffic.length; ci++) { if (traffic[ci].node) traffic[ci].node.vis = false; }
+  traffic.length = 0;
+  /* توليد مارة الحي الجديد */
+  spawnDistrictPeds(DISTRICTS[i]);
+  /* وضع اللاعب داخل الحي الجديد عند الحدود */
+  if (side === -1) player.z = DISTRICTS[i].zTop - 3;
+  else player.z = DISTRICTS[i].zBot + 3;
+  player.x = 0;
+  player.state = 'free';
+  player.ride = null; player.lift = 0;
+  player.root.vis = true; player.shadow.vis = true;
+  saveGame();
   showToast('حي ' + DISTRICTS[i].name);
 }
 
 /* إظهار districts groups */
 var allDistrictGroups = [];
+var gateBarriers = [];
+var lastGateToast = 0;
+var missionMark = { g:null, x:0, z:0 };
 function showDistrictGroup(di) {
-  for (var k = 0; k < allDistrictGroups.length; k++) {
-    allDistrictGroups[k].vis = (k === di);
+  for (var k in allDistrictGroups) allDistrictGroups[k].vis = (+k === di);
+}
+
+function buildGate(i) {
+  if (i >= DISTRICTS.length - 1) return;
+  var zTop = DISTRICTS[i+1].zTop;
+  var g = add(scene, node(1,1,1, 0,0, zTop));
+  /* عمودان على x = ±8.4 */
+  box(g, '#3a3446', 0.5, 5, 0.5, -8.4, 2.5, 0);
+  box(g, '#3a3446', 0.5, 5, 0.5,  8.4, 2.5, 0);
+  /* عارضة فوق بينهم */
+  box(g, '#3a3446', 17.4, 0.3, 0.3, 0, 5.2, 0);
+  /* لوحة اسم الحي الجاي (مستطيل #e0a13a) */
+  var sign = box(g, '#e0a13a', 14, 1, 0.2, 0, 6.2, 0);
+  /* حاجز أحمر (#c0392b، عرض 15، ارتفاع 1.2) */
+  var barrier = box(g, '#c0392b', 15, 1.2, 0.4, 0, 0.6, 0);
+  /* علامة قفل (#ffd700، مكعب صغير فوق الحاجز) */
+  var lock = box(g, '#ffd700', 0.6, 0.6, 0.6, 0, 1.5, 0);
+  gateBarriers[i] = { barrier:barrier, lock:lock, z:zTop, g:g };
+}
+
+function refreshGates() {
+  for (var i = 0; i < gateBarriers.length; i++) {
+    var locked = unlocked.indexOf(i + 1) < 0;
+    gateBarriers[i].barrier.vis = locked;
+    gateBarriers[i].lock.vis = locked;
   }
+}
+
+function checkGates() {
+  if (roundActive || KID.on) return;
+  var now = T;
+  if (now - lastGateToast < 3) return;
+  for (var i = 0; i < gateBarriers.length; i++) {
+    var gb = gateBarriers[i];
+    if (unlocked.indexOf(i + 1) < 0) {
+      var dz = Math.abs(player.z - gb.z);
+      if (dz < 4) {
+        lastGateToast = now;
+        toast('حي ' + DISTRICTS[i+1].name + ' مقفول — كمّل مهمة الحي ده الأول');
+        return;
+      }
+    }
+  }
+}
+
+function placeMissionMarker() {
+  var m = MISSIONS[Math.min(playerLevel, MISSIONS.length) - 1];
+  var d = DISTRICTS[m.district];
+  var zc = (d.zTop + d.zBot) / 2;
+  if (!missionMark.g) {
+    missionMark.g = add(scene, node(1,1,1, 0,0,0));
+    add(missionMark.g, node(0.7, 6, 0.7, 0, 3, 0, '#ffd700', 0.35));
+    add(missionMark.g, node(2.6, 0.06, 2.6, 0, 0.05, 0, '#ffd700', 0.5));
+  }
+  missionMark.x = 0; missionMark.z = zc + 10;
+  missionMark.g.p[0] = missionMark.x; missionMark.g.p[2] = missionMark.z;
+  missionMark.g.vis = (currentDistrict === m.district) && !roundActive && !roundOver;
 }
 
 function showToast(msg) {
@@ -1466,6 +1559,9 @@ if (player.owns.car)  makeVehicle('car',  -4.4, 25, 0);
 for (var di = 1; di < DISTRICTS.length; di++) {
   buildDistrict(DISTRICTS[di]);
 }
+for (var gi = 0; gi < DISTRICTS.length - 1; gi++) buildGate(gi);
+refreshGates();
+buildMapList();
 
 var peds = [], cops = [];
 
@@ -1653,11 +1749,40 @@ function buildWeaponHud() {
 buildWeaponHud();
 
 var hudMoney = -1, hudCount = -1, hudRTime = -1, hudRStolen = -1, hudLevel = -1;
+function buildMapList() {
+  var list = document.getElementById('mapList');
+  if (!list) return;
+  list.innerHTML = '';
+  for (var i = 0; i < DISTRICTS.length; i++) {
+    var locked = unlocked.indexOf(i) < 0;
+    var row = document.createElement('div');
+    row.className = 'btn';
+    row.textContent = DISTRICTS[i].name + (locked ? ' — مقفل' : ' — مفتوح');
+    row.style.opacity = locked ? '0.4' : '1';
+    if (!locked) {
+      row.addEventListener('pointerdown', function (ii) { return function (ev) {
+        ev.stopPropagation();
+        document.getElementById('mapPanel').classList.remove('on');
+        document.getElementById('pausePanel').classList.remove('on');
+        paused = false;
+        enterDistrict(ii, ii > currentDistrict ? -1 : 1);
+      }; }(i));
+    }
+    list.appendChild(row);
+  }
+}
 function updateHud() {
   if (player.money !== hudMoney) { hudMoney = player.money; elMoney.textContent = arNum(player.money); }
   if (player.count !== hudCount) { hudCount = player.count; elCount.textContent = arNum(player.count); }
   if (playerLevel !== hudLevel) { hudLevel = playerLevel; elRLevel.textContent = arNum(playerLevel); }
+  var roam = !roundActive && !roundOver;
+  if (elRTime && elRTime.parentNode) elRTime.parentNode.style.display = roam ? 'none' : '';
+  if (elRStolen && elRStolen.parentNode) elRStolen.parentNode.style.display = roam ? 'none' : '';
+  if (roam) missionText = DISTRICTS[currentDistrict].name + ' — تمشية';
+  else missionText = 'المهمة ' + arNum(playerLevel) + ': ' + MISSIONS[Math.min(playerLevel, MISSIONS.length)-1].text;
   if (missionText && elMission) { elMission.textContent = missionText; }
+  var mb = document.getElementById('mapBtn');
+  if (mb) mb.style.display = roundActive ? 'none' : '';
   if (roundActive || roundOver) {
     var rt = Math.max(0, Math.ceil(roundTime));
     if (rt !== hudRTime) { hudRTime = rt; elRTime.textContent = arNum(rt); }
@@ -1892,8 +2017,8 @@ var SHOPS = [
 ];
 
 /* واجهة المحلات: مظلة ملوّنة وعلامة مضيئة فوقها حتى تبان من بعيد */
-function buildShopFront(s) {
-  var g = add(scene, node(1,1,1, s.x, 0, s.z));
+function buildShopFront(s, parent) {
+  var g = add(parent || scene, node(1,1,1, s.x, 0, s.z));
   var side = s.x < 0 ? 1 : -1;                 // ناحية الشارع
   add(g, node(1.9, 0.12, 3.0, 0, 2.55, 0, s.hex));                 // المظلة
   add(g, node(1.6, 0.10, 2.8, 0, 2.42, 0, '#2a2436'));
@@ -2042,6 +2167,10 @@ function findTarget() {
       if (dv < bd) { bd = dv; best = { kind:'veh', veh:v, d:dv }; }
     }
   }
+  if (!roundActive && !roundOver) {
+    var dm = Math.hypot(missionMark.x - player.x, missionMark.z - player.z);
+    if (dm < 2.6 && dm < bd) { bd = dm; best = { kind:'mission', d:dm }; }
+  }
   return best;
 }
 
@@ -2064,6 +2193,7 @@ function doAction() {
   if (!t) return;
 
   if (t.kind === 'shop') { openShop(t.shop); return; }
+  if (t.kind === 'mission') { startMission(); return; }
   if (t.kind === 'veh') { mount(t.veh); return; }
 
   if (t.kind === 'dig') {
@@ -2158,6 +2288,7 @@ function revealWeapon(sp) {
   buildWeaponHud();
   popup('+ ' + WEAPONS[sp.weapon]);
   SND.ding(true);
+  if (roundActive && MISSIONS[Math.min(playerLevel, MISSIONS.length)-1].goal === 'digWeapon') endRound('win');
 }
 
 /* حبيبات تراب تتطاير ثم تسقط */
@@ -2201,10 +2332,12 @@ function mount(v) {
     lostMotoActive = false;
     if (lostMotoMark) lostMotoMark.vis = false;
     player.money += 300;
+    player.bikeBonus = true;
     popup('لقيت الموتر + ٣٠٠');
     saveGame();
   }
   player.ride = v;
+  if (roundActive && MISSIONS[Math.min(playerLevel, MISSIONS.length)-1].goal === 'rideMoto' && v.kind === 'moto') { endRound('win'); return; }
   player.state = 'free';
   v.on = true;
   if (v.kind === 'moto') { player.lift = 0.24; }
@@ -2258,6 +2391,10 @@ function alertPolice(extra) {
 /* أقرب نقطة ظهور مقبولة: زوايا الشوارع، وكل ما زاد الزحام قلّت المسافة */
 var COP_SPOTS = [[-9.4, -46], [9.4, -30], [-9.4, -6], [9.4, 10], [-9.4, 26], [9.4, 44],
                  [-26, -20], [26, 26], [-7, -18], [7, 24]];
+districtColliders[0] = colliders;
+districtDigs[0] = digs;
+districtShops[0] = SHOPS;
+districtCopSpots[0] = COP_SPOTS;
 function spawnNearCop() {
   var c = crowdAt(player.x, player.z);
   var minD = lerp(9.0, 4.5, c), maxD = lerp(20.0, 12.0, c);
@@ -2322,9 +2459,10 @@ function endRound(res, reason) {
       sub.textContent = 'خلصت المدينة كلها — مبروك!';
     } else if (n % 2 === 0 && n / 2 < 5) {
       unlocked.push(n / 2);
+      refreshGates();
+      buildMapList();
       sub.textContent = missionText + ' — تم الإنجاز — فُتح حي ' + DISTRICTS[n/2].name;
     }
-    roundNeed = 2 + playerLevel;
     saveGame();
   } else if (reason === 'timeout') {
     big.textContent = 'انتهى الوقت';
@@ -2333,8 +2471,11 @@ function endRound(res, reason) {
     big.textContent = 'أُلقي القبض عليك';
     sub.textContent = 'ضاع كل ما سرقته';
   }
-  again.textContent = 'جولة جديدة';
+  again.textContent = 'كمّل';
+  var rtry = document.getElementById('retry');
+  if (rtry) rtry.style.display = '';
   if (elOverStats) elOverStats.textContent = 'الوقت: ' + arNum(Math.max(0, Math.ceil(roundTime))) + ' | المسروقة: ' + arNum(roundStolen) + '/' + arNum(roundNeed);
+  placeMissionMarker();
   over.classList.add('on');
 }
 
@@ -2349,6 +2490,7 @@ function resetAll() {
   playerLevel = 1; roundNeed = 2 + playerLevel;
   currentDistrict = 0; unlocked = [0];
   player.owns = { bike: false, car: false, mate: false };
+  player.bikeBonus = false;
   setWeapon(player, 0);
   buildWeaponHud();
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
@@ -2358,12 +2500,14 @@ function resetAll() {
 
 function restart() {
   /* وضع التمشية: لا مؤقت، لا خسارة، اللاعب حر في الحي الحالي */
+  var cfg = DISTRICTS[currentDistrict];
+  var zc = (cfg.zTop + cfg.zBot) / 2;
   player.count = 0;
-  player.x = 0; player.z = 6; player.yaw = Math.PI; player.state = 'free';
+  player.x = 0; player.z = (cfg.zTop + cfg.zBot) / 2 + 6; player.yaw = Math.PI; player.state = 'free';
   player.victim = null; player.took = false; player.speed = 0; player.escape = 0; player.boost = 0;
   player.ride = null; player.lift = 0; player.push = 0;
   player.root.vis = true; player.shadow.vis = true;
-  roundStolen = 0; roundActive = false; roundOver = false; roundResult = null;
+  roundStolen = 0; evadeT = 0; roundActive = false; roundOver = false; roundResult = null;
   roundTime = 0;
   missionDone = false; rarePhoneStolen = false;
   /* نص المهمة في وضع التمشية: اسم الحي */
@@ -2390,20 +2534,7 @@ function restart() {
   peds.push.apply(peds, livePeds);
 
   /* توليد مارة الحي الحالي */
-  var cfg = DISTRICTS[currentDistrict];
-  var lanes = [-9.6, 9.6, -3.6, 3.6];
-  var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
-  var zc = (cfg.zTop + cfg.zBot) / 2;
-  var need = cfg.peds - peds.length;
-  if (need > 0) {
-    for (var k = 0; k < need; k++) {
-      var z = zc + (Math.random() - 0.5) * (cfg.zTop - cfg.zBot);
-      var lane = lanes[Math.floor(Math.random() * lanes.length)];
-      var type = types[Math.floor(Math.random() * types.length)];
-      var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 0);
-      e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10 * cfg.moneyMul / 10) * 10;
-    }
-  }
+  spawnDistrictPeds(cfg);
 
   /* إزالة الدراجة المفقودة القديمة إذا وجدت */
   if (lostMoto) {
@@ -2444,14 +2575,16 @@ function restart() {
   if (rarePhonePed) rarePhonePed.mark.c = col('#ffd700');
 
   /* الدراجة المفقودة: تظهر في مكان ج раунد وتستحق ٣٠٠ جنيه عند ركوبها */
-  var lmx = -7 + Math.random() * 14;
-  var lmz = zc + (Math.random() - 0.5) * 18;
-  lostMoto = makeVehicle('moto', lmx, lmz, 0);
-  lostMotoActive = true;
-  lostMotoMark = add(scene, node(1.2, 0.03, 1.2, lmx, 1.6, lmz, '#ffd700', 0.6));
+  if (!player.bikeBonus) {
+    var lmx = -7 + Math.random() * 14;
+    var lmz = zc + (Math.random() - 0.5) * 18;
+    lostMoto = makeVehicle('moto', lmx, lmz, 0);
+    lostMotoActive = true;
+    lostMotoMark = add(scene, node(1.2, 0.03, 1.2, lmx, 1.6, lmz, '#ffd700', 0.6));
+  }
 
   elRTime.textContent = '٠';
-  elRStolen.textContent = '٠/٠';
+  elRStolen.textContent = '٠/' + arNum(roundNeed);
   elRLevel.textContent = arNum(playerLevel);
   buildWeaponHud();
 }
@@ -2477,12 +2610,14 @@ function startMission() {
   elAlert.classList.remove('on');
   document.getElementById('over').classList.remove('on');
   /* دراجة للمهمة 5 (اركب الدراجة) */
-  if (m.goal === 'rideMoto' && !lostMoto) {
-    var zc = (DISTRICTS[currentDistrict].zTop + DISTRICTS[currentDistrict].zBot) / 2;
-    lostMoto = makeVehicle('moto', -2, zc + 6, 0);
-    lostMotoActive = true;
-    lostMotoMark = add(scene, node(1.2, 0.03, 1.2, -2, 1.6, zc + 6, '#ffd700', 0.6));
+  if (m.goal === 'rideMoto') {
+    if (lostMoto) { lostMoto.node.vis = false; lostMoto = null; }
+    if (lostMotoMark) lostMotoMark.vis = false; lostMotoMark = null;
+    lostMoto = makeVehicle('moto', missionMark.x - 2, missionMark.z + 2, 0);
+    lostMotoActive = false;
   }
+  evadeT = 0;
+  placeMissionMarker();
   saveGame();
 }
 /* -------------------- 19) وضع الصغار --------------------
@@ -2886,6 +3021,10 @@ function probe() {
     cops: cops.length, disg: player.disg, boost: +player.boost.toFixed(1),
     owns: player.owns, shop: shopOpen ? shopOpen.id : null, ride: player.ride ? player.ride.kind : null,
     peds: peds.map(function (e) { return e.type + ':' + e.st; }).join(' '),
+    district: currentDistrict, districtName: DISTRICTS[currentDistrict].name, level: playerLevel,
+    mode: roundActive ? 'mission' : 'roam', unlocked: unlocked.slice(),
+    missionGoal: MISSIONS[Math.min(playerLevel, MISSIONS.length)-1].goal,
+    evade: +(evadeT||0).toFixed(1),
     err: DIAG.err
   };
   var el = document.getElementById('toast');
@@ -2927,9 +3066,8 @@ function update(dt) {
       player.count++;
       roundStolen++;
       /* إنجاز المهمة حسب المستوى (المستوى ٤ يُفحص خارج هذه الكتلة) */
-      var missionComplete = false;
-      if (playerLevel === 3) missionComplete = rarePhoneStolen;
-      else missionComplete = roundStolen >= roundNeed;
+      var mg = MISSIONS[Math.min(playerLevel, MISSIONS.length) - 1].goal;
+      var missionComplete = (mg === 'rarePhone') ? rarePhoneStolen : (roundNeed > 0 && roundStolen >= roundNeed);
       if (missionComplete && !roundOver) endRound('win');
       popup('+ ' + arNum(gain));
       scream(v.x, v.z);
@@ -3009,9 +3147,13 @@ function update(dt) {
       player.yaw = angLerp(player.yaw, Math.atan2(wx, wz), Math.min(1, dt * 11));
       var rad = player.ride ? (player.ride.kind === 'moto' ? 0.5 : 0.85) : 0.38;
       moveCircle(player, wx * sp * dt, wz * sp * dt, rad);
+      if (!roundActive && !KID.on) {
+        if (player.z <= BOUND.z0 + 0.35 && currentDistrict < DISTRICTS.length - 1) enterDistrict(currentDistrict + 1, -1);
+        else if (player.z >= BOUND.z1 - 0.35 && currentDistrict > 0) enterDistrict(currentDistrict - 1, 1);
+        checkGates();
+      }
       player.speed = lerp(player.speed, sp, Math.min(1, dt * 9));
       moving = true;
-      if (!roundActive && !KID.on && !roundOver) { roundActive = true; roundTime = Math.min(180, 90 + 15 * (playerLevel - 1)); }
       if (-iy > 0.25) camYaw = angLerp(camYaw, player.yaw, Math.min(1, dt * 2.0));
     } else {
       player.speed = lerp(player.speed, 0, Math.min(1, dt * 11));
@@ -3037,6 +3179,12 @@ function update(dt) {
     if (roundTime <= 10 && roundTick > 0.5) { roundTick = 0; SND.ding(false); }
   } else {
     roundTick = 0;
+  }
+
+  if (roundActive && !roundOver) {
+    if (cops.length === 0 && policeTimer < 0) evadeT += dt; else evadeT = 0;
+    var mg2 = MISSIONS[Math.min(playerLevel, MISSIONS.length)-1].goal;
+    if ((mg2 === 'steal3evade' || mg2 === 'steal6evade') && roundStolen >= roundNeed && evadeT >= 2) endRound('win');
   }
 
   /* الجسم والظل والمركبة */
@@ -3278,6 +3426,9 @@ function update(dt) {
     else { elAct.textContent = 'انزل'; elAct.classList.add('on'); }
   } else if (target && target.kind === 'dig') { elAct.textContent = 'احفر'; elAct.classList.add('on'); }
   else if (target && target.kind === 'shop') { elAct.textContent = target.shop.name; elAct.classList.add('on'); }
+  else if (target && target.kind === 'mission') {
+    elAct.textContent = 'ابدأ المهمة'; elAct.classList.add('on');
+  }
   else if (target && target.kind === 'veh') {
     elAct.textContent = target.veh.kind === 'moto' ? 'اركب الدراجة' : 'اركب العجلة';
     elAct.classList.add('on', 'grab');
@@ -3623,7 +3774,7 @@ if (!window.PointerEvent) {
   document.getElementById('act').addEventListener('touchstart', function (e) {
     e.preventDefault(); doAction();
   }, { passive: false });
-  document.getElementById('again').addEventListener('click', function () { if (roundOver) newRound(); else restart(); });
+  document.getElementById('again').addEventListener('click', function () { restart(); document.getElementById('over').classList.remove('on'); });
   document.getElementById('reset').addEventListener('click', resetAll);
 }
 
@@ -3644,9 +3795,13 @@ setTimeout(function () {
   if (Q.kid) { KID.sel = true; tg.classList.add('on'); }
 })();
 
-document.getElementById('again').addEventListener('pointerdown', function (ev) {
+document.getElementById('again').addEventListener('pointerdown', function (ev) { ev.stopPropagation(); restart(); document.getElementById('over').classList.remove('on'); });
+document.getElementById('retry').addEventListener('pointerdown', function (ev) {
   ev.stopPropagation();
-  if (roundOver) newRound(); else restart();
+  restart();
+  document.getElementById('over').classList.remove('on');
+  player.x = missionMark.x; player.z = missionMark.z + 2;
+  startMission();
 });
 document.getElementById('reset').addEventListener('pointerdown', function (ev) {
   ev.stopPropagation(); resetAll();
@@ -3712,6 +3867,15 @@ document.getElementById('pauseExit').addEventListener('pointerdown', function (e
   paused = false;
   elPausePanel.classList.remove('on');
   if (typeof exitKid === 'function') exitKid();
+});
+document.getElementById('mapBtn').addEventListener('pointerdown', function (e) {
+  e.stopPropagation();
+  document.getElementById('mapPanel').classList.add('on');
+  buildMapList();
+});
+document.getElementById('mapClose').addEventListener('pointerdown', function (e) {
+  e.stopPropagation();
+  document.getElementById('mapPanel').classList.remove('on');
 });
 
 function startGame(ev) {
