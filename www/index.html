@@ -1157,6 +1157,9 @@ var roundOver = false;
 var roundResult = null;
 var roundTick = 0;
 var paused = false;
+/* مهمات جانبية لكل جولة */
+var lostMoto = null, lostMotoMark = null, lostMotoActive = false;
+var rarePhonePed = null;
 
 /* البقاء بين الجولات: حفظ الفلوس والأسلحة والأدوات في localStorage */
 var SAVE_KEY = 'tawila_save';
@@ -1915,6 +1918,17 @@ function scream(x, z) {
 /* ---------- المركبات: الركوب والنزول ---------- */
 function mount(v) {
   if (v === mateCar && !player.owns.mate) return;
+  /* الدراجة المفقودة: مهمة جانبية — ركوبها يمنح ٣٠٠ جنيه */
+  if (v === lostMoto && lostMotoActive) {
+    lostMotoActive = false;
+    v.on = false;
+    if (lostMotoMark) lostMotoMark.vis = false;
+    player.money += 300;
+    popup('لقيت الموتر + ٣٠٠');
+    saveGame();
+    /* لا تُركب الدراجة؛ هي مجرد مكافأة */
+    return;
+  }
   player.ride = v;
   player.state = 'free';
   v.on = true;
@@ -2083,6 +2097,31 @@ function restart() {
       e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10) * 10;
     }
   }
+
+  /* ---------- مهمات جانبية لكل جولة ---------- */
+  /* إزالة الدراجة المفقودة القديمة إذا وجدت */
+  if (lostMoto) {
+    lostMoto.node.vis = false;
+    if (lostMotoMark) lostMotoMark.vis = false;
+  }
+  lostMoto = null; lostMotoMark = null; lostMotoActive = false;
+
+  /* دراجة مفقودة في مكان عشوائي في المدينة */
+  var lmx = -28 + Math.random() * 56;
+  var lmz = -46 + Math.random() * 92;
+  lostMoto = makeVehicle('lostmoto', lmx, lmz, Math.random() * Math.PI * 2);
+  lostMotoActive = true;
+  /* علامة صغيرة تلمع فوق الدراجة */
+  lostMotoMark = add(scene, node(0.6, 0.03, 0.6, lmx, 0.9, lmz, '#ffd700', 0.35));
+
+  /* هاتف نادر: واحد من مشاة "talk" يحمل هاتفاً غالياً بعلامة ذهبية */
+  rarePhonePed = null;
+  for (var i = 0; i < peds.length; i++) {
+    var e = peds[i];
+    if (e.type === 'talk' && e.st !== 'gone') { rarePhonePed = e; break; }
+  }
+  if (rarePhonePed) rarePhonePed.mark.c = col('#ffd700');
+
   elRTime.textContent = '٩٠';
   elRStolen.textContent = '٠/٣';
   elRLevel.textContent = arNum(playerLevel);
@@ -2518,6 +2557,14 @@ function update(dt) {
       player.took = true;
       var v = player.victim;
       var gain = snatch ? Math.round(v.money * 2 / 10) * 10 : v.money;
+      /* الهاتف النادر: قيمة تلات أضعاف السعر العادي */
+      if (v === rarePhonePed) {
+        gain = gain * 3;
+        popup('هاتف نادر + ' + arNum(gain));
+        rarePhonePed = null;
+      } else {
+        popup('+ ' + arNum(gain));
+      }
       player.money += gain;
       player.count++;
       roundStolen++;
@@ -2734,6 +2781,14 @@ function update(dt) {
     e.shadow.p[0] = e.x; e.shadow.p[2] = e.z;
     buildPose(e, T);
   }
+
+  /* وميض علامة الدراجة المفقودة */
+  if (lostMotoActive && lostMotoMark) {
+    var a = 0.35 + 0.25 * Math.sin(T * 6);
+    lostMotoMark.a = a;
+    lostMotoMark.c = col('#ffd700');
+  }
+
   buildPose(mateMan, T);
 
   /* ===== الشرطة ===== */
