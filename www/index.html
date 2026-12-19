@@ -1169,6 +1169,9 @@ var paused = false;
 /* مهمات جانبية لكل جولة */
 var lostMoto = null, lostMotoMark = null, lostMotoActive = false;
 var rarePhonePed = null;
+/* حركة مرور في الشارع الرئيسي */
+var traffic = [];
+var TRAFFIC_SPEED = 4.0;
 /* مهمة المستوى الرئيسي */
 var missionText = '', missionDone = false, rarePhoneStolen = false;
 
@@ -1961,6 +1964,11 @@ function updateVehicles() {
     if (!v.node) continue;
     v.node.p[0] = v.x; v.node.p[2] = v.z; v.node.r[1] = v.yaw;
   }
+  for (var i = 0; i < traffic.length; i++) {
+    var v = traffic[i];
+    if (!v.node || !v.on) continue;
+    v.node.p[0] = v.x; v.node.p[2] = v.z; v.node.r[1] = v.yaw;
+  }
 }
 
 /* ---------- الشرطة ----------
@@ -2127,6 +2135,26 @@ function restart() {
     lostMoto = makeVehicle('lostmoto', lmx, lmz, Math.random() * Math.PI * 2);
     lostMotoActive = true;
     lostMotoMark = add(scene, node(1.2, 0.03, 1.2, lmx, 0.9, lmz, '#ffd700', 0.5));
+  }
+
+  /* إزالة مركبات المرور القديمة من الجولات السابقة */
+  for (var i = 0; i < traffic.length; i++) {
+    if (traffic[i].node) traffic[i].node.vis = false;
+  }
+  traffic.length = 0;
+
+  /* أربع مركبات مرور في الشارع الرئيسي: اتنين في كل اتجاه */
+  var trafficSpawns = [
+    { x: -5, z: -40, yaw: 0 },
+    { x: -5, z:  40, yaw: Math.PI },
+    { x:  5, z: -40, yaw: 0 },
+    { x:  5, z:  40, yaw: Math.PI }
+  ];
+  for (var i = 0; i < 4; i++) {
+    var s = trafficSpawns[i];
+    var v = makeVehicle('traffic', s.x, s.z, s.yaw);
+    v.dir = (s.yaw === 0) ? 1 : -1;
+    traffic.push(v);
   }
 
   /* هاتف نادر: واحد من مشاة "talk" يحمل هاتفاً غالياً بعلامة ذهبية */
@@ -2868,6 +2896,49 @@ function update(dt) {
       var type = types[Math.floor(Math.random() * types.length)];
       var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 0);
       e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10) * 10;
+    }
+  }
+
+  /* ===== حركة مرور في الشارع الرئيسي ===== */
+  for (var i = 0; i < traffic.length; i++) {
+    var tv = traffic[i];
+    if (!tv.on) continue;
+    tv.honkT = (tv.honkT || 0) - dt;
+
+    var dx = Math.sin(tv.yaw) * TRAFFIC_SPEED * dt;
+    var dz = Math.cos(tv.yaw) * TRAFFIC_SPEED * dt;
+    var blocked = false;
+
+    /* مركبات مرور أخرى */
+    for (var j = 0; j < traffic.length; j++) {
+      if (i === j || !traffic[j].on) continue;
+      if (Math.hypot(tv.x - traffic[j].x, tv.z - traffic[j].z) < 2.8) { blocked = true; break; }
+    }
+
+    /* مشاة */
+    if (!blocked) {
+      for (var j = 0; j < peds.length; j++) {
+        var p = peds[j];
+        if (p.st === 'gone') continue;
+        if (Math.hypot(tv.x - p.x, tv.z - p.z) < 2.2) { blocked = true; break; }
+      }
+    }
+
+    /* لاعب: توقف وبوري إذا قريب، ودفع لل atrás إذا اصطدم */
+    var dPlayer = Math.hypot(tv.x - player.x, tv.z - player.z);
+    if (!blocked && dPlayer < 2.2) {
+      blocked = true;
+      player.state = 'free';
+      moveCircle(player, -Math.sin(tv.yaw) * 1.5, -Math.cos(tv.yaw) * 1.5, 0.38);
+    }
+
+    if (!blocked) {
+      tv.x += dx; tv.z += dz;
+      tv.x = clamp(tv.x, BOUND.x0, BOUND.x1);
+      tv.z = clamp(tv.z, BOUND.z0, BOUND.z1);
+    } else if (dPlayer < 10 && tv.honkT <= 0) {
+      SND.honk();
+      tv.honkT = 1.5;
     }
   }
 
