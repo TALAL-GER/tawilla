@@ -2455,7 +2455,7 @@ function update(dt) {
     if (mag > 0.16) {
       var fx = Math.sin(camYaw), fz = Math.cos(camYaw);
       var rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
-      var wx = fx * (-iy) + rx * ix, wz = fz * (-iy) + rz * ix;
+      var wx = fx * (-iy) - rx * ix, wz = fz * (-iy) - rz * ix;
       var wl = Math.hypot(wx, wz) || 1; wx /= wl; wz /= wl;
       player.yaw = angLerp(player.yaw, Math.atan2(wx, wz), Math.min(1, dt * 11));
       var rad = player.ride ? (player.ride.kind === 'moto' ? 0.5 : 0.85) : 0.38;
