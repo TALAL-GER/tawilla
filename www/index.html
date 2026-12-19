@@ -346,7 +346,8 @@
   <div class="big">أُلقي القبض عليك</div>
   <div class="sub" id="overSub">ضاع كل شيء</div>
   <div class="sub" id="overStats" style="margin-top:6px;opacity:.6"></div>
-  <div class="btn" id="again">من جديد</div>
+  <div class="btn" id="again">جولة جديدة</div>
+  <div class="btn" id="reset" style="margin-top:8px;opacity:.8">ابدأ من الصفر</div>
 </div>
 
 <div id="boot">
@@ -1064,7 +1065,13 @@ var COLORS = {
   tajer:{ torso:'#8a6a3a', pants:'#3a3028', skin:'#d8a878', shoe:'#241f1a', accent:'#ffd166' },
   saeq: { torso:'#3a4a6a', pants:'#22262e', skin:'#c08a63', shoe:'#1a1c22', accent:'#8fb0ff' },
   mujrim:{torso:'#2a2230', pants:'#1c1a22', skin:'#b8825e', shoe:'#14121a', accent:'#d04040' },
-  cop:  { torso:'#2b3a6b', pants:'#1e2542', skin:'#c98f63', shoe:'#14161f', accent:'#8fa8e0' }
+  cop:  { torso:'#2b3a6b', pants:'#1e2542', skin:'#c98f63', shoe:'#14161f', accent:'#8fa8e0' },
+  phone:{ torso:'#ff7ac8', pants:'#ffd23f', skin:'#e0b48c', shoe:'#ff7ac8', accent:'#fff0c0' },
+  talk: { torso:'#8fb0ff', pants:'#2a2436', skin:'#d0a07a', shoe:'#1e1b22', accent:'#ffd166' },
+  bag:  { torso:'#ff9f1c', pants='#2f3540', skin:'#c08a63', shoe:'#242028', accent:'#ffd166' },
+  strong:{torso:'#d04040', pants='#1c1a22', skin:'#b8825e', shoe:'#14121a', accent:'#ffd166' },
+  detective:{torso:'#6b4a6b', pants='#2a2b33', skin='#c08a63', shoe='#1c1a20', accent='#ffd166' },
+  armed:{torso:'#1a1520', pants='#14121a', skin='#b8825e', shoe='#0a0810', accent:'#d04040' }
 };
 
 function makeShadow(x, z) {
@@ -1111,6 +1118,24 @@ var roundOver = false;
 var roundResult = null;
 var roundTick = 0;
 
+/* البقاء بين الجولات: حفظ الفلوس والأسلحة والأدوات في localStorage */
+var SAVE_KEY = 'tawila_save';
+function loadGame() {
+  try { var raw = localStorage.getItem(SAVE_KEY); if (!raw) return false; var s = JSON.parse(raw);
+    player.money = s.money || 0; player.weapon = s.weapon || 0; player.disg = s.disg || 0;
+    player.owns = { bike: !!(s.owns && s.owns.bike), car: !!(s.owns && s.owns.car), mate: !!(s.owns && s.owns.mate) };
+    setWeapon(player, player.weapon);
+    return true; } catch (e) { return false; }
+}
+function saveGame() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({
+    money: player.money, weapon: player.weapon, disg: player.disg,
+    owns: { bike: player.owns.bike, car: player.owns.car, mate: player.owns.mate }
+  }));   } catch (e) {}
+}
+
+loadGame();
+
 var peds = [], cops = [];
 
 /* زحام المنطقة: يزيد كل ما زاد عدد الناس حواليك — يحدّد سرعة وصول الشرطة */
@@ -1124,16 +1149,14 @@ function crowdAt(x, z) {
   return clamp(n / 5, 0.06, 1);
 }
 
-/* أنواع الضحايا: لكل نوع فلوسه وردّة فعله.
-   تاجر: يستسلم ورفع إيديه ويصرخ — ينادي الشرطة.
-   سائق: يستسلم بسرعة ويهرب ولا ينادي (خايف).
-   مجرم: ما يستسلمش — يهاجمك ويسترجع فلوسه.
-   شرطي: تثبيته يجيب دورية على طول. */
+/* أنواع المارة الستة: لكل نوع شكل ولون ومال وسلوك، يتعرف من بعيد */
 var VICTIM = {
-  tajer:  { name:'تاجر',   money:[90, 200],  callsCop:true,  resist:false, speed:2.6 },
-  saeq:   { name:'سائق',   money:[60, 130],  callsCop:false, resist:false, speed:3.3 },
-  mujrim: { name:'مجرم',   money:[220, 400], callsCop:false, resist:true,  speed:3.4 },
-  shurta: { name:'شرطي',   money:[320, 500], callsCop:true,  resist:true,  speed:3.9 }
+  phone:   { name:'شاب يلعب بالهاتف',   money:[20, 60],   callsCop:false, resist:false,  speed:2.4 },
+  talk:    { name='واحد بيتكلم تليفون', money:[50, 120],  callsCop:false, resist:false,  speed:2.8 },
+  bag:     { name='واحد شايل شنطة',     money:[100, 200], callsCop:false, resist:false,  speed:3.6 },
+  strong:  { name='واحد قوي',           money:[150, 250], callsCop:false, resist:true,   speed:3.0, resistWeapon:2 },
+  detective:{name='شرطي متخفي',        money:[200, 300], callsCop:true,  resist:false,  speed:3.2 },
+  armed:   { name='مجرم مسلح',          money:[300, 500], callsCop:false, resist:true,   speed:3.8, resistWeapon:99, weapon:4 }
 };
 
 function makeVictim(type, x, z, yaw, patrol) {
@@ -1168,30 +1191,15 @@ function stall(x, z) {
 }
 
 function spawnPeds() {
-  /* تجّار عند منصات على الرصيفين */
-  var tz = [6, -36, -28, 24];
-  for (var i = 0; i < tz.length; i++) {
-    var tx = (i % 2 === 0) ? -9.6 : 9.6;
-    stall(tx, tz[i]);
-    makeVictim('tajer', tx + (tx < 0 ? 0.9 : -0.9), tz[i] + 1.2, tx < 0 ? Math.PI/2 : -Math.PI/2, 0);
-  }
-  /* سواق واقفين عند عربياتهم */
-  makeVictim('saeq', -5.6, -32, Math.PI, 3);
-  makeVictim('saeq',  5.6,   8, 0, 3);
-  /* مجرمون في الأزقة — ما يستسلموش */
-  makeVictim('mujrim', -22.5, -2.0, Math.PI/2, 2.5);
-  makeVictim('mujrim',  22.5, 12.0, -Math.PI/2, 2.5);
-  /* شرطيان في دورية على الطريق */
-  makeVictim('shurta', -3.4, -20, 0, 9);
-  makeVictim('shurta',  3.4,  26, Math.PI, 9);
-  /* ناس عاديين للمظهر والزحام */
+  /* توزيع الأنواع الستة عشوائياً على المارة، لكل نوع لون وشكل يميزه من بعيد */
+  var types = ['phone', 'talk', 'bag', 'strong', 'detective', 'armed'];
   var lanes = [-9.6, 9.6, -3.6, 3.6];
-  for (var k = 0; k < 6; k++) {
-    var z = -44 + k * 15 + Math.random() * 5;
-    var e = makeVictim('saeq', lanes[k % lanes.length], z, Math.random() < 0.5 ? 0 : Math.PI, 6);
-    e.V = { name:'مارة', money:[30, 70], callsCop:true, resist:false, speed:3.0 };
-    e.type = 'mare';
-    e.money = 30 + Math.round(Math.random() * 4) * 10;
+  for (var k = 0; k < 14; k++) {
+    var z = -40 + k * 10 + Math.random() * 6;
+    var lane = lanes[Math.floor(Math.random() * lanes.length)];
+    var type = types[Math.floor(Math.random() * types.length)];
+    var e = makeVictim(type, lane, z, Math.random() < 0.5 ? 0 : Math.PI, 5);
+    e.money = Math.round(lerp(e.V.money[0], e.V.money[1], Math.random()) / 10) * 10;
   }
 }
 spawnPeds();
@@ -1654,6 +1662,7 @@ function buyItem(it) {
   SND.ding(true);
   updateHud();
   renderShop();
+  saveGame();
 }
 document.getElementById('shopClose').addEventListener('pointerdown', function (e) {
   e.preventDefault(); e.stopPropagation(); closeShop();
@@ -1741,8 +1750,9 @@ function doAction() {
 
   if (t.kind === 'ped') {
     var e = t.e;
-    /* المجرم والشرطي ما يستسلموش لو إيدك فاضية */
-    if (e.V.resist && player.weapon < 3) {
+    /* مقاومة حسب مستوى السلاح المطلوب لكل نوع */
+    var resistLevel = (e.V.resistWeapon !== undefined) ? e.V.resistWeapon : (e.V.resist ? 3 : 0);
+    if (e.V.resist && player.weapon < resistLevel) {
       e.st = 'fight'; e.t = 0;
       player.yaw = Math.atan2(e.x - player.x, e.z - player.z);
       /* يدفعك للخلف خطوة */
@@ -1896,15 +1906,15 @@ function caught() {
   if (roundOver) return;
   roundOver = true; roundActive = false; roundResult = 'lose'; roundTime = 0;
   player.state = 'over';
-  var lost = player.money;
-  player.money = 0; player.count = 0;
+  player.count = 0;   // العداد يُصفّر لكل جولة، الفلوس تبقى
   player.ride = null; player.lift = 0;
   player.root.vis = true; player.shadow.vis = true;
   document.getElementById('overSub').textContent =
-    lost > 0 ? ('ضاع ' + arNum(lost) + ' وكل ما جمعته') : 'لم تجمع شيئاً بعد';
+    'أُلقي القبض عليك — الفلوس والأدوات تبقى معك';
   document.getElementById('again').textContent = 'جولة جديدة';
-  if (elOverStats) elOverStats.textContent = 'الوقت: ٠ | المسروقة: ' + arNum(player.count) + '/' + arNum(roundNeed);
+  if (elOverStats) elOverStats.textContent = 'الوقت: ٠ | المسروقة: ٠/٣';
   document.getElementById('over').classList.add('on');
+  saveGame();
 }
 
 function endRound(res, reason) {
@@ -1937,9 +1947,20 @@ function newRound() {
   document.getElementById('over').classList.remove('on');
 }
 
-function restart() {
-  player.money = 0; player.count = 0; player.weapon = 0;
+/* مسح كل شيء: الفلوس والأسلحة والأدوات والتقدم، وإعادة البداية من الصفر */
+function resetAll() {
+  player.money = 0; player.weapon = 0; player.disg = 0;
+  player.owns = { bike: false, car: false, mate: false };
   setWeapon(player, 0);
+  buildWeaponHud();
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  restart();
+  document.getElementById('over').classList.remove('on');
+}
+
+function restart() {
+  /* العدد والوقت يُصفّران لكل جولة جديدة؛ الفلوس والأسلحة والأدوات تبقى */
+  player.count = 0;
   player.x = 0; player.z = 6; player.yaw = Math.PI; player.state = 'free';
   player.victim = null; player.speed = 0; player.escape = 0; player.boost = 0;
   player.ride = null; player.lift = 0; player.push = 0;
@@ -2396,8 +2417,16 @@ function update(dt) {
       scream(v.x, v.z);
       SND.ding(true);
       v.money = 0;
-      player.escape = 5.2;                       // يجري بعد النهب
+      player.escape = 5.2;
       if (v.V.callsCop) alertPolice();
+      /* المجرم المسلح يعطي سلاحه لمن ينهبه */
+      if (v.type === 'armed' && v.V.weapon) {
+        player.weapon = Math.max(player.weapon, v.V.weapon);
+        setWeapon(player, player.weapon);
+        buildWeaponHud();
+        popup('+ ' + WEAPONS[v.V.weapon]);
+      }
+      saveGame();
     }
     if (player.stickT > endAt) {
       var vv = player.victim;
@@ -2551,7 +2580,7 @@ function update(dt) {
     } else if (e.st === 'hands') {
       e.t += dt;
       easeW(e, 0, 0, 0, 1, dt, 10);
-      if (e.t > (e.type === 'mujrim' || e.type === 'shurta' ? 0.7 : 1.5)) {
+      if (e.t > (e.V.resist ? 0.7 : 1.5)) {
         e.st = e.V.resist ? 'fight' : 'flee'; e.t = 0;
       }
     } else if (e.st === 'flee') {
@@ -3000,6 +3029,7 @@ if (!window.PointerEvent) {
     e.preventDefault(); doAction();
   }, { passive: false });
   document.getElementById('again').addEventListener('click', function () { if (roundOver) newRound(); else restart(); });
+  document.getElementById('reset').addEventListener('click', resetAll);
 }
 
 setTimeout(function () {
@@ -3022,6 +3052,9 @@ setTimeout(function () {
 document.getElementById('again').addEventListener('pointerdown', function (ev) {
   ev.stopPropagation();
   if (roundOver) newRound(); else restart();
+});
+document.getElementById('reset').addEventListener('pointerdown', function (ev) {
+  ev.stopPropagation(); resetAll();
 });
 
 function startGame(ev) {
