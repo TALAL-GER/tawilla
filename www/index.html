@@ -856,11 +856,11 @@ function makeChar(c) {
   add(spine, node(0.31,0.18,0.235, 0,0.08,0, c.torso));         // الخصر
   add(spine, node(0.37,0.26,0.245, 0,0.27,0, c.torso));         // الصدر
   var chest = add(spine, node(1,1,1, 0,0.37,0));
-  add(chest, node(0.385,0.15,0.255, 0,0.02,0, c.torso));        // الكتفان
+  add(chest, node(0.46,0.15,0.255, 0,0.02,0, c.torso));        // الكتفان
   add(chest, node(0.31,0.075,0.28, 0,0.095,0, c.accent || '#2a2436'));  // الطوق
   var neck = add(chest, node(1,1,1, 0,0.11,0));
   add(neck, node(0.14,0.15,0.14, 0,0.03,0, c.skin));            // رقبة
-  add(neck, node(0.25,0.26,0.25, 0,0.125,0, c.skin));           // الرأس (بلا وجه)
+  add(neck, node(0.21,0.26,0.21, 0,0.125,0, c.skin));           // الرأس (بلا وجه)
   add(neck, node(0.265,0.085,0.265, 0,0.245,0, c.hair || '#1a1720')); // شعر
   add(neck, node(0.30,0.23,0.10, 0,-0.025,-0.145, c.hood || c.torso)); // قبعة الهودي من الخلف
   add(neck, node(0.205,0.11,0.085, 0,-0.175,-0.135, c.hood || c.torso));
@@ -870,8 +870,8 @@ function makeChar(c) {
     var sh = add(chest, node(1,1,1, side*0.228, 0.03, 0));
     add(sh, node(0.145,0.13,0.145, 0,-0.02,0, c.sleeve || c.torso)); // كتف
     var up = add(sh, node(1,1,1, 0,0,0));
-    add(up, node(0.125,0.20,0.125, 0,-0.10,0, c.sleeve || c.torso));
-    add(up, node(0.108,0.12,0.108, 0,-0.25,0, c.sleeve || c.torso));
+    add(up, node(0.125,0.24,0.125, 0,-0.10,0, c.sleeve || c.torso));
+    add(up, node(0.108,0.14,0.108, 0,-0.25,0, c.sleeve || c.torso));
     var el = add(up, node(1,1,1, 0,-0.31,0));
     add(el, node(0.105,0.15,0.105, 0,-0.075,0, c.skin));
     add(el, node(0.092,0.15,0.092, 0,-0.205,0, c.skin));
@@ -882,10 +882,10 @@ function makeChar(c) {
   function leg(side) {
     var hp = add(hips, node(1,1,1, side*0.135, -0.03, 0));
     var th = add(hp, node(1,1,1, 0,0,0));
-    add(th, node(0.175,0.24,0.175, 0,-0.12,0, c.pants));
+    add(th, node(0.175,0.28,0.175, 0,-0.12,0, c.pants));
     add(th, node(0.15,0.20,0.15, 0,-0.33,0, c.pants));
     var kn = add(th, node(1,1,1, 0,-0.42,0));
-    add(kn, node(0.145,0.21,0.145, 0,-0.105,0, c.pants));
+    add(kn, node(0.145,0.24,0.145, 0,-0.105,0, c.pants));
     add(kn, node(0.115,0.20,0.115, 0,-0.30,0, c.pants));
     var an = add(kn, node(1,1,1, 0,-0.40,0));
     add(an, node(0.15,0.095,0.30, 0,-0.0475,0.06, c.shoe));
@@ -3101,7 +3101,7 @@ elPause.addEventListener('pointerdown', function (e) {
     // وضع الصغار: إخراج فقط
     paused = false;
     elPausePanel.classList.remove('on');
-    if (typeof exitKid === 'function') exitKid();
+    if (typeof exitKid === 'function') location.reload();
     return;
   }
   paused = !paused;
