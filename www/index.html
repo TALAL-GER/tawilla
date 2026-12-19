@@ -351,6 +351,7 @@
   <div class="btn" id="pauseResume">متابعة</div>
   <div class="btn" id="pauseRestart">ابدأ من الصفر</div>
   <div class="btn" id="pauseSnd">الصوت: تشغيل</div>
+  <div class="btn" id="pauseEndGame">إنهاء اللعبة</div>
   <div class="btn" id="pauseExit" style="display:none">خروج</div>
 </div>
 <div id="weapons"></div>
@@ -3355,6 +3356,7 @@ elPause.addEventListener('pointerdown', function (e) {
     document.getElementById('pauseResume').style.display = 'block';
     document.getElementById('pauseRestart').style.display = 'block';
     document.getElementById('pauseSnd').style.display = 'block';
+    document.getElementById('pauseEndGame').style.display = 'block';
   }
 });
 document.getElementById('pauseResume').addEventListener('pointerdown', function (e) {
@@ -3372,6 +3374,23 @@ document.getElementById('pauseSnd').addEventListener('pointerdown', function (e)
   e.stopPropagation(); e.preventDefault();
   SND.setOn(!SND.isOn());
   e.currentTarget.textContent = SND.isOn() ? 'الصوت: تشغيل' : 'الصوت: إيقاف';
+});
+document.getElementById('pauseEndGame').addEventListener('pointerdown', function (e) {
+  e.stopPropagation(); e.preventDefault();
+  paused = false;
+  elPausePanel.classList.remove('on');
+  /* إنهاء اللعبة والرجوع للشاشة الرئيسية مع الحفاظ على التقدم */
+  roundActive = false; roundOver = false; roundResult = null;
+  player.state = 'free'; player.victim = null;
+  cops.length = 0; policeTimer = -1;
+  elWanted.classList.remove('on');
+  elAlert.classList.remove('on');
+  var b = document.getElementById('boot');
+  if (b) {
+    b.classList.remove('off');
+    b.style.display = '';
+  }
+  started = false;
 });
 document.getElementById('pauseExit').addEventListener('pointerdown', function (e) {
   e.stopPropagation(); e.preventDefault();
